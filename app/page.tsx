@@ -35,7 +35,8 @@ async function lerJson<T>(resposta: Response): Promise<T> {
     dados = JSON.parse(texto);
   } catch {
     if (resposta.status === 504) throw new Error("O servidor passou do tempo limite.");
-    throw new Error(`Resposta inesperada do servidor (código ${resposta.status}).`);
+    const trecho = texto.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    throw new Error(`Resposta inesperada do servidor (código ${resposta.status})${trecho ? `: ${trecho}` : "."}`);
   }
   if (!resposta.ok) throw new Error((dados as { erro?: string }).erro ?? `Erro ${resposta.status}.`);
   return dados as T;

@@ -58,6 +58,12 @@ function assinatura(tela: string, linha: LinhaPortal): string {
   return createHash("sha1").update(`${tela}\u001f${linha.celulas.join("\u001f")}`).digest("hex").slice(0, 20);
 }
 
+/** Registra no log do servidor (Vercel > Logs) o erro completo, sem dados de certificado. */
+function registrar(onde: string, e: unknown, erro: ErroLote): void {
+  const detalhe = e instanceof Error ? (e.stack ?? e.message) : String(e);
+  console.error(`[${onde}] etapa=${erro.etapa}: ${erro.mensagem}\n${detalhe.slice(0, 2000)}`);
+}
+
 function paraErroLote(e: unknown, etapa = "geral"): ErroLote {
   if (e instanceof ErroPortal) return { etapa: e.etapa, mensagem: e.message, print: e.print };
   const texto = e instanceof Error ? e.message : String(e);
@@ -87,6 +93,7 @@ export async function executarLote(pedido: PedidoLote, acesso: Acesso, opcoes: O
 
   if (acesso.problema || !acesso.certificado) {
     resposta.erro = { etapa: "login", mensagem: acesso.problema ?? "Falta o certificado da CRDC nas variáveis do app." };
+    console.error(`[buscar] etapa=login: ${resposta.erro.mensagem}`);
     log(`Parou: ${resposta.erro.mensagem}`);
     return resposta;
   }
@@ -208,6 +215,7 @@ export async function executarLote(pedido: PedidoLote, acesso: Acesso, opcoes: O
     }
   } catch (e) {
     resposta.erro = paraErroLote(e);
+    registrar("buscar", e, resposta.erro);
     log(`Parou: ${resposta.erro.mensagem}`);
   } finally {
     await navegador?.close().catch(() => {});
@@ -225,7 +233,9 @@ export interface RespostaFundos {
 export async function listarFundos(acesso: Acesso, opcoes: OpcoesLote = {}): Promise<RespostaFundos> {
   const certificado = acesso.certificado ? descreverCertificado(acesso.certificado) : undefined;
   if (acesso.problema || !acesso.certificado) {
-    return { fundos: [], certificado, erro: { etapa: "login", mensagem: acesso.problema ?? "Falta o certificado da CRDC." } };
+    const erro = { etapa: "login", mensagem: acesso.problema ?? "Falta o certificado da CRDC." };
+    console.error(`[fundos] etapa=login: ${erro.mensagem}`);
+    return { fundos: [], certificado, erro };
   }
   const url = opcoes.url ?? S.URL_PORTAL;
   let navegador: Browser | undefined;
@@ -239,6 +249,7 @@ export async function listarFundos(acesso: Acesso, opcoes: OpcoesLote = {}): Pro
     return { fundos: entidades.map(rotuloEntidade), certificado };
   } catch (e) {
     const erro = paraErroLote(e, "fundo");
+    registrar("fundos", e, erro);
     return { fundos: [], certificado, erro };
   } finally {
     await navegador?.close().catch(() => {});
