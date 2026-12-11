@@ -203,6 +203,15 @@ function assinaturaDaPagina(linhas: Array<{ celulas: string[] }>): string {
   return linhas.map((l) => l.celulas.join("|")).join("\n");
 }
 
+/** As entidades de todas as páginas, cada uma uma vez só (a paginação da CRDC pode repetir linhas). */
+function semRepeticao(paginas: PaginaDeFundos[]): Entidade[] {
+  const vistas = new Map<string, Entidade>();
+  for (const pagina of paginas) {
+    for (const e of pagina.entidades) if (!vistas.has(rotuloEntidade(e))) vistas.set(rotuloEntidade(e), e);
+  }
+  return [...vistas.values()];
+}
+
 export class PortalCRDC {
   readonly page: Page;
   private log: (mensagem: string) => void;
@@ -213,6 +222,7 @@ export class PortalCRDC {
     this.log = log;
     // O JSF atualiza a tela com POSTs (AJAX). Contar os que estão em andamento diz quando a tela terminou.
     page.on("request", (r) => {
+      if (S.SITE_WEB_PKI.test(r.url())) return; // cancelada pelo contexto (lote.ts)
       if (r.method() === "POST" || r.resourceType() === "document") this.abertas.set(r, Date.now());
     });
     const terminou = (r: Request) => void this.abertas.delete(r);
@@ -333,9 +343,10 @@ export class PortalCRDC {
 
   /** Clica em "Alterar" no topo e devolve a janela "Alterar tipo de acesso". */
   private async abrirTrocaDeAcesso(): Promise<Locator> {
-    await this.clicarEEsperar(await this.acharClicavel(this.page, S.BOTAO_ALTERAR, 'o botão "Alterar" no topo', "fundo"));
     const janelas = this.visiveis(this.page.locator(S.JANELAS));
     const certa = janelas.filter({ hasText: S.TEXTO_JANELA_FUNDOS });
+    if (await certa.count()) return certa.last(); // já está aberta
+    await this.clicarEEsperar(await this.acharClicavel(this.page, S.BOTAO_ALTERAR, 'o botão "Alterar" no topo', "fundo"));
     if (await this.aparece(certa, 10_000)) return certa.last();
     if (await this.aparece(janelas, 2_000)) return janelas.last();
     throw await this.erro("fundo", 'Cliquei em "Alterar", mas a janela "Alterar tipo de acesso" não abriu.');
@@ -402,8 +413,16 @@ export class PortalCRDC {
     for await (const pagina of this.paginasDaJanela(janela)) {
       for (const e of pagina.entidades) if (e.nome) todas.set(rotuloEntidade(e), e);
     }
-    await this.page.keyboard.press("Escape").catch(() => {});
+    await this.fecharJanela(janela);
     return [...todas.values()];
+  }
+
+  /** Fecha a janela pelo "X" do título (na CRDC o Esc não fecha). */
+  private async fecharJanela(janela: Locator): Promise<void> {
+    const fechar = this.visiveis(janela.locator(S.BOTOES_FECHAR_MENSAGEM));
+    if (await fechar.count()) await fechar.first().click().catch(() => {});
+    else await this.page.keyboard.press("Escape").catch(() => {});
+    await this.esperar();
   }
 
   /** Troca o fundo pela janela "Alterar". Devolve o fundo como aparece na CRDC (NOME — CNPJ — TIPO). */
@@ -414,36 +433,22 @@ export class PortalCRDC {
     const filtrou = nome.length >= 3 && (await this.filtrarJanela(janela, nome));
 
     let paginas = await this.lerTodasAsPaginas(janela);
-    let escolha = escolherEntidade(paginas.flatMap((p) => p.entidades), procurado);
+    let opcoes = semRepeticao(paginas);
+    let escolha = escolherEntidade(opcoes, procurado);
     if ("erro" in escolha && escolha.naoAchou && filtrou) {
       // O filtro do portal pode não aceitar o nome do jeito que foi escrito: procura sem filtro.
       await this.filtrarJanela(janela, "");
       paginas = await this.lerTodasAsPaginas(janela);
-      escolha = escolherEntidade(paginas.flatMap((p) => p.entidades), procurado);
+      opcoes = semRepeticao(paginas);
+      escolha = escolherEntidade(opcoes, procurado);
     }
     if ("erro" in escolha) throw await this.erro("fundo", escolha.erro);
 
-    const todas = paginas.flatMap((p) => p.entidades);
-    const rotulo = rotuloEntidade(todas[escolha.indice]);
-    let numeroPagina = 0;
-    for (let i = escolha.indice; i >= paginas[numeroPagina].entidades.length; numeroPagina++) {
-      i -= paginas[numeroPagina].entidades.length;
-    }
-    // A leitura termina na última página; se o fundo estiver antes, volta até ela.
-    if (numeroPagina !== paginas.length - 1) {
-      const primeira = this.visiveis(janela.locator(S.PAGINA_PRIMEIRA));
-      if (await primeira.count()) await this.clicarEEsperar(primeira.first());
-      else await this.filtrarJanela(janela, filtrou ? nome : "");
-      for (let p = 0; p < numeroPagina; p++) {
-        await this.clicarEEsperar(this.visiveis(janela.locator(S.PAGINA_SEGUINTE)).first());
-      }
-    }
-    const pagina = await this.lerJanela(janela, 5_000);
-    const posicao = pagina ? pagina.entidades.findIndex((e) => rotuloEntidade(e) === rotulo) : -1;
-    if (!pagina || posicao < 0) {
+    const rotulo = rotuloEntidade(opcoes[escolha.indice]);
+    const linha = await this.voltarAoFundo(janela, rotulo, paginas.length, filtrou ? nome : "");
+    if (!linha) {
       throw await this.erro("fundo", `Achei "${rotulo}" na lista, mas não consegui voltar à linha dele para clicar em "Alterar".`);
     }
-    const linha = pagina.linhas[posicao];
     const botao = this.visiveis(
       linha.local
         .getByRole("button", { name: S.BOTAO_ALTERAR })
@@ -455,6 +460,29 @@ export class PortalCRDC {
     await this.fecharInfo();
     this.log(`Fundo escolhido: ${rotulo}`);
     return rotulo;
+  }
+
+  /** Volta à página da janela onde está o fundo e devolve a linha dele. */
+  private async voltarAoFundo(janela: Locator, rotulo: string, paginas: number, filtro: string): Promise<LinhaPortal | null> {
+    const nestaPagina = async () => {
+      const pagina = await this.lerJanela(janela, 5_000);
+      const posicao = pagina ? pagina.entidades.findIndex((e) => rotuloEntidade(e) === rotulo) : -1;
+      return posicao >= 0 ? pagina!.linhas[posicao] : null;
+    };
+    // A leitura parou numa das páginas: o fundo pode estar nela.
+    let linha = await nestaPagina();
+    if (linha) return linha;
+    const primeira = this.visiveis(janela.locator(S.PAGINA_PRIMEIRA));
+    if (await primeira.count()) await this.clicarEEsperar(primeira.first());
+    else await this.filtrarJanela(janela, filtro);
+    for (let p = 0; p <= paginas; p++) {
+      linha = await nestaPagina();
+      if (linha) return linha;
+      const seguinte = this.visiveis(janela.locator(S.PAGINA_SEGUINTE));
+      if (!(await seguinte.count())) break;
+      await this.clicarEEsperar(seguinte.first());
+    }
+    return null;
   }
 
   private async lerTodasAsPaginas(janela: Locator): Promise<PaginaDeFundos[]> {
@@ -552,12 +580,9 @@ export class PortalCRDC {
   async filtrarPeriodo(de: string, ate: string): Promise<void> {
     let campos = await this.camposData();
     if (!campos) {
-      // "FILTROS" costuma ser o título de um painel que abre e fecha, não um botão.
-      const abrir = this.visiveis(this.clicaveis(this.page, S.BOTAO_FILTROS).or(this.page.getByText(S.BOTAO_FILTROS)));
-      if (!(await this.aparece(abrir, S.TEMPO_PADRAO))) {
+      if (!(await this.abrirFiltros())) {
         throw await this.erro("filtro", 'Não achei os campos de data (DE / ATÉ) nem o painel "Filtros".');
       }
-      await this.clicarEEsperar(abrir.first());
       campos = await this.camposData(5_000);
       if (!campos) throw await this.erro("filtro", 'Abri "Filtros", mas não achei os campos de data (DE / ATÉ).');
     }
@@ -569,6 +594,17 @@ export class PortalCRDC {
     if (!(await this.aparece(filtrar, S.TEMPO_PADRAO))) throw await this.erro("filtro", 'Não achei o botão "Filtrar".');
     await this.clicarEEsperar(filtrar.first());
     await this.fecharInfo(800);
+  }
+
+  /** Abre o painel "Filtros". Na CRDC é o "+" ao lado do título (o título sozinho não abre). */
+  private async abrirFiltros(): Promise<boolean> {
+    const titulo = this.visiveis(this.page.locator(S.TITULO_PAINEL).filter({ hasText: S.BOTAO_FILTROS }));
+    const qualquer = this.visiveis(this.clicaveis(this.page, S.BOTAO_FILTROS).or(this.page.getByText(S.BOTAO_FILTROS)));
+    if (!(await this.aparece(titulo.or(qualquer), S.TEMPO_PADRAO))) return false;
+    const mais = this.visiveis(titulo.first().locator(S.ABRIR_PAINEL));
+    if ((await titulo.count()) && (await mais.count())) await this.clicarEEsperar(mais.first());
+    else await this.clicarEEsperar(qualquer.first());
+    return true;
   }
 
   private async escreverNoCampo(campo: Locator, texto: string): Promise<void> {

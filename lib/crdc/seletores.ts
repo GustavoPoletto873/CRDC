@@ -8,6 +8,9 @@ export const URL_PORTAL =
 // ---------- Entrada (por certificado digital) ----------
 // Sem certificado, a CRDC devolve uma página de erro com este texto.
 export const TEXTO_SEM_CERTIFICADO = /certificado digital|certificado.*(inv[aá]lido|n[aã]o (foi )?(encontrado|reconhecido))|acesso negado/i;
+// Toda tela da CRDC procura a extensão Web PKI (usada só para assinar) e, sem ela, manda o navegador
+// para a página de instalação neste site. O app não assina: essa ida é cancelada (veja lote.ts).
+export const SITE_WEB_PKI = /^https?:\/\/([a-z0-9-]+\.)*webpkiplugin\.com(:\d+)?\//i;
 
 // ---------- Troca de fundo ----------
 // "ALTERAR" no topo (ao lado de "SAIR") abre a janela "ALTERAR TIPO DE ACESSO": um campo NOME,
@@ -34,10 +37,17 @@ export const MENU_DUPLICATAS = [[/^\s*gest[aã]o de duplicatas\s*$/i]];
 export const MENU_TERMOS = [[/^\s*formaliza[cç][aã]o\s*$/i], [/^\s*termos\s*$/i, /^\s*formaliza[cç][aã]o\s*$/i]];
 
 // Botões que o app nunca pode clicar (assinam, apagam ou mudam algo no portal).
-export const NUNCA_CLICAR = /assinar|nova assinatura|excluir|cancelar|aprovar|recusar|rejeitar|remover|apagar|enviar|sair|desfazer|liquidar|baixar t[ií]tulo/i;
+// Em Gestão de Duplicatas há CANCELAR COMPRA, COMPRAR DUPLICATA, REJEITAR DUPLICATA, APROVAR/REJEITAR GARANTIA,
+// ENVIAR PARA CUSTODIANTE, REGISTRAR ATIVO e CANCELAR REGISTRO.
+export const NUNCA_CLICAR =
+  /assinar|nova assinatura|excluir|cancelar|aprovar|recusar|rejeitar|remover|apagar|enviar|sair|desfazer|liquidar|baixar t[ií]tulo|compra|registrar|protocolar|editar|alterar/i;
 
 // ---------- Filtro por data ----------
+// "Filtros" é um painel do PrimeFaces que começa fechado. Ele abre pelo "+" ao lado do título;
+// clicar no título não abre. Dentro dele: Data: (tipo de data, fica o que já vem marcado), De:, Até:, Filtrar.
 export const BOTAO_FILTROS = /^\s*filtros?\s*$/i;
+export const TITULO_PAINEL = ".ui-panel-titlebar, .ui-fieldset-legend";
+export const ABRIR_PAINEL = ".ui-panel-titlebar-icon, .ui-fieldset-toggler";
 export const BOTAO_FILTRAR = /^\s*filtrar\s*$/i;
 // Campos "de" e "até": primeiro pelos rótulos (DE / ATÉ); se não achar, os dois primeiros
 // campos de data visíveis. Cada item da lista é uma tentativa, na ordem.

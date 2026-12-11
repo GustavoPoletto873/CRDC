@@ -1,7 +1,8 @@
 // Teste de ponta a ponta contra um portal simulado (tests/portal-simulado/index.html), servido
 // por HTTPS e exigindo certificado de cliente, como a CRDC. Não testa a CRDC de verdade: confere
 // que o fluxo (certificado, troca de fundo pela tabela, INFO, menus, filtros com hora, calendário,
-// paginação, downloads, botões proibidos, retomada) funciona do começo ao fim.
+// paginação, downloads, botões proibidos, retomada, ida para a instalação do Web PKI) funciona do
+// começo ao fim.
 // Rodar: npm run test:portal   (use CHROMIUM_PATH se o Chromium do Playwright não estiver instalado)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

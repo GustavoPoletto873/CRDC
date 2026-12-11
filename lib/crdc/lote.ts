@@ -38,7 +38,7 @@ export interface OpcoesLote {
 }
 
 /** Contexto do navegador com o certificado da CRDC: o Playwright o apresenta na conexão com o portal. */
-async function novoContexto(navegador: Browser, acesso: Acesso, url: string, opcoes: OpcoesLote): Promise<BrowserContext> {
+export async function novoContexto(navegador: Browser, acesso: Acesso, url: string, opcoes: OpcoesLote): Promise<BrowserContext> {
   const configuracao: BrowserContextOptions = {
     acceptDownloads: true,
     locale: "pt-BR",
@@ -51,7 +51,13 @@ async function novoContexto(navegador: Browser, acesso: Acesso, url: string, opc
       { origin: new URL(url).origin, cert: Buffer.from(acesso.certificado.cert), key: Buffer.from(acesso.certificado.key) },
     ];
   }
-  return navegador.newContext(configuracao);
+  const contexto = await navegador.newContext(configuracao);
+  // Sem a extensão Web PKI, a CRDC manda para a página de instalação alguns segundos depois de abrir
+  // cada tela. A resposta 204 faz o navegador desistir dessa ida e ficar na tela da CRDC.
+  await contexto.route(S.SITE_WEB_PKI, (rota) =>
+    rota.request().isNavigationRequest() ? rota.fulfill({ status: 204, body: "" }) : rota.abort(),
+  );
+  return contexto;
 }
 
 function assinatura(tela: string, linha: LinhaPortal): string {

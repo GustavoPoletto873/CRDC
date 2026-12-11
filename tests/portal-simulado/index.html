@@ -12,7 +12,8 @@
   .ui-datepicker td a { display: inline-block; width: 22px; text-align: center; }
   .ui-blockui { position: fixed; inset: 0; background: rgba(0,0,0,.2); z-index: 50; }
   #menu li { display: inline-block; margin-right: 16px; }
-  .ui-panel-titlebar { cursor: pointer; background: #eee; padding: 4px; }
+  .ui-panel-titlebar { background: #eee; padding: 4px; }
+  .ui-panel-titlebar-icon { display: inline-block; width: 16px; height: 16px; border: 1px solid #999; vertical-align: middle; }
   table { border-collapse: collapse; } td, th { border: 1px solid #ccc; padding: 4px 8px; }
 </style>
 </head>
@@ -183,20 +184,24 @@ function painelFiltros(prefixo, aberto, somenteLeitura) {
   const ro = somenteLeitura ? "readonly" : "";
   return `
     <div class="ui-panel">
-      <div class="ui-panel-titlebar" id="tituloFiltros"><span class="ui-panel-title">FILTROS</span></div>
+      <div class="ui-panel-titlebar" id="tituloFiltros"><span class="ui-panel-title"><label>Filtros</label></span>
+        <a href="#" class="ui-panel-titlebar-icon" id="abrirFiltros"><span class="ui-icon ui-icon-plusthick"></span></a></div>
       <div class="ui-panel-content ${aberto ? "" : "oculto"}" id="conteudoFiltros">
         <table><tr>
-          <td><label for="${prefixo}:emissao">EMISSÃO</label></td><td><span class="ui-calendar" id="${prefixo}:emissao"><input id="${prefixo}:emissao_input" type="text" value="01/01/2026"></span></td>
-          <td><label for="${prefixo}:de">DE</label></td><td><span class="ui-calendar" id="${prefixo}:de"><input id="${prefixo}:de_input" type="text" ${ro} value="05/05/2026 00:00:00"></span></td>
-          <td><label for="${prefixo}:ate">ATÉ</label></td><td><span class="ui-calendar" id="${prefixo}:ate"><input id="${prefixo}:ate_input" type="text" ${ro} value="08/05/2026 23:59:59"></span></td>
-          <td><label>Nº OP</label></td><td><input type="text" id="numOp"></td>
+          <td><label>Data:</label></td><td><select><option>Data Emissao</option><option selected>Data Envio Compra</option></select></td>
+          <td><label>De:</label></td><td><span class="ui-calendar" id="${prefixo}:de"><input id="${prefixo}:de_input" type="text" ${ro} value="05/05/2026 00:00:00"></span></td>
+          <td><label>Até:</label></td><td><span class="ui-calendar" id="${prefixo}:ate"><input id="${prefixo}:ate_input" type="text" ${ro} value="08/05/2026 23:59:59"></span></td>
+        </tr><tr>
+          <td><label>Valor - de:</label></td><td><input type="text" id="valorDe"></td>
+          <td><label>N° Operação:</label></td><td><input type="text" id="numOp"></td>
         </tr></table>
         <button type="button" id="btnFiltrar">FILTRAR</button>
       </div>
     </div>`;
 }
 function ligarFiltros(prefixo, aoFiltrar) {
-  $("tituloFiltros").onclick = () => mostrar($("conteudoFiltros"), !$("conteudoFiltros").classList.contains("oculto") ? false : true);
+  // Como no PrimeFaces da CRDC: só o "+" abre o painel; clicar no título não faz nada.
+  $("abrirFiltros").onclick = (e) => { e.preventDefault(); mostrar($("conteudoFiltros"), $("conteudoFiltros").classList.contains("oculto")); };
   for (const campo of ["de", "ate"]) $(`${prefixo}:${campo}_input`).onclick = (e) => abrirCalendario(e.target);
   $("btnFiltrar").onclick = () => ajax(() => aoFiltrar($(`${prefixo}:de_input`).value, $(`${prefixo}:ate_input`).value));
 }
@@ -266,6 +271,11 @@ function telaDocumentos() {
     document.querySelector("button.baixar").onclick = () => baixarPdf("documento_errado.pdf");
   });
 }
+
+// ---------- Web PKI: como na CRDC (lacuna-web-pki-2.5.0.js), sem a extensão a tela vai para a instalação ----------
+setTimeout(() => {
+  document.location.href = "https://get.webpkiplugin.com/crdc?returnUrl=" + encodeURIComponent(document.URL) + "&jslib=2.5.0";
+}, 800);
 </script>
 </body>
 </html>
