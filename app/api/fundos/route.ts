@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { acessoDa, ehAdministradora } from "@/lib/crdc/acesso.ts";
+import { ehAdministradora } from "@/lib/crdc/acesso.ts";
+import { acessoDa } from "@/lib/crdc/certificado.ts";
 import { listarFundos } from "@/lib/crdc/lote.ts";
 import { COOKIE_SESSAO, sessaoValida } from "@/lib/sessao.ts";
 

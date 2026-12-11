@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { acessoDa, ehAdministradora } from "@/lib/crdc/acesso.ts";
+import { ehAdministradora } from "@/lib/crdc/acesso.ts";
+import { acessoDa } from "@/lib/crdc/certificado.ts";
 import type { Cedente } from "@/lib/crdc/cruzamento.ts";
 import { executarLote } from "@/lib/crdc/lote.ts";
 import { MAXIMO_DIAS_NO_PERIODO, type Janela } from "@/lib/crdc/periodos.ts";

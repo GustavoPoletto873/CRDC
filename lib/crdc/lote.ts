@@ -2,12 +2,14 @@
 // enquanto houver tempo. O que faltar volta para a tela pedir na rodada seguinte.
 // Isso existe porque uma função da Vercel tem tempo limitado (300 s) e resposta de até 4,5 MB.
 import { createHash } from "node:crypto";
-import type { Browser } from "playwright-core";
+import type { Browser, BrowserContext, BrowserContextOptions } from "playwright-core";
 
+import { descreverCertificado, type Acesso } from "./certificado.ts";
 import { IndiceCedentes, IndiceDocumentos } from "./cruzamento.ts";
+import { rotuloEntidade } from "./fundos.ts";
 import { abrirNavegador } from "./navegador.ts";
 import { rotulo } from "./periodos.ts";
-import { ErroPortal, PortalCRDC, type Acesso, type LinhaPortal } from "./portal.ts";
+import { ErroPortal, PortalCRDC, type LinhaPortal } from "./portal.ts";
 import * as S from "./seletores.ts";
 import { nomeDeArquivo } from "./texto.ts";
 import type { Achado, ArquivoBaixado, ErroLote, PedidoLote, RespostaLote, ResultadoJanela } from "./tipos.ts";
@@ -31,6 +33,25 @@ export interface OpcoesLote {
   url?: string;
   limites?: Partial<Limites>;
   abrir?: () => Promise<Browser>;
+  /** Só para testes com servidor local (certificado do servidor feito na hora). */
+  aceitarCertificadoDoServidor?: boolean;
+}
+
+/** Contexto do navegador com o certificado da CRDC: o Playwright o apresenta na conexão com o portal. */
+async function novoContexto(navegador: Browser, acesso: Acesso, url: string, opcoes: OpcoesLote): Promise<BrowserContext> {
+  const configuracao: BrowserContextOptions = {
+    acceptDownloads: true,
+    locale: "pt-BR",
+    timezoneId: "America/Sao_Paulo",
+    viewport: { width: 1440, height: 900 },
+    ignoreHTTPSErrors: opcoes.aceitarCertificadoDoServidor ?? false,
+  };
+  if (acesso.certificado && /^https:/i.test(url)) {
+    configuracao.clientCertificates = [
+      { origin: new URL(url).origin, cert: Buffer.from(acesso.certificado.cert), key: Buffer.from(acesso.certificado.key) },
+    ];
+  }
+  return navegador.newContext(configuracao);
 }
 
 function assinatura(tela: string, linha: LinhaPortal): string {
@@ -64,20 +85,23 @@ export async function executarLote(pedido: PedidoLote, acesso: Acesso, opcoes: O
   const coluna = pedido.tela === "duplicatas" ? S.COLUNA_NFE : S.COLUNA_EMITENTE;
   let bytes = 0;
 
+  if (acesso.problema || !acesso.certificado) {
+    resposta.erro = { etapa: "login", mensagem: acesso.problema ?? "Falta o certificado da CRDC nas variáveis do app." };
+    log(`Parou: ${resposta.erro.mensagem}`);
+    return resposta;
+  }
+  log(`Certificado: ${descreverCertificado(acesso.certificado)}`);
+  const url = opcoes.url ?? S.URL_PORTAL;
+
   let navegador: Browser | undefined;
   try {
     navegador = await (opcoes.abrir ?? abrirNavegador)();
-    const contexto = await navegador.newContext({
-      acceptDownloads: true,
-      locale: "pt-BR",
-      timezoneId: "America/Sao_Paulo",
-      viewport: { width: 1440, height: 900 },
-    });
+    const contexto = await novoContexto(navegador, acesso, url, opcoes);
     const page = await contexto.newPage();
     page.setDefaultTimeout(S.TEMPO_PADRAO);
     const portal = new PortalCRDC(page, log);
 
-    await portal.entrar(opcoes.url ?? S.URL_PORTAL, acesso);
+    await portal.entrar(url, acesso);
     resposta.fundoEscolhido = await portal.escolherFundo(pedido.fundo);
     await portal.abrirTela(pedido.tela);
 
@@ -191,18 +215,31 @@ export async function executarLote(pedido: PedidoLote, acesso: Acesso, opcoes: O
   return resposta;
 }
 
-/** Só entra e lista os fundos da janela "Alterar". */
-export async function listarFundos(acesso: Acesso, opcoes: OpcoesLote = {}): Promise<{ fundos: string[]; erro?: ErroLote }> {
+export interface RespostaFundos {
+  fundos: string[]; // "NOME — CPF/CNPJ — TIPO", como a janela "Alterar" mostra
+  certificado?: string;
+  erro?: ErroLote;
+}
+
+/** Só entra e lista os fundos da janela "Alterar" (não troca nada). */
+export async function listarFundos(acesso: Acesso, opcoes: OpcoesLote = {}): Promise<RespostaFundos> {
+  const certificado = acesso.certificado ? descreverCertificado(acesso.certificado) : undefined;
+  if (acesso.problema || !acesso.certificado) {
+    return { fundos: [], certificado, erro: { etapa: "login", mensagem: acesso.problema ?? "Falta o certificado da CRDC." } };
+  }
+  const url = opcoes.url ?? S.URL_PORTAL;
   let navegador: Browser | undefined;
   try {
     navegador = await (opcoes.abrir ?? abrirNavegador)();
-    const page = await navegador.newPage({ locale: "pt-BR", viewport: { width: 1440, height: 900 } });
+    const page = await (await novoContexto(navegador, acesso, url, opcoes)).newPage();
     page.setDefaultTimeout(S.TEMPO_PADRAO);
     const portal = new PortalCRDC(page);
-    await portal.entrar(opcoes.url ?? S.URL_PORTAL, acesso);
-    return { fundos: await portal.listarFundos() };
+    await portal.entrar(url, acesso);
+    const entidades = await portal.listarFundos();
+    return { fundos: entidades.map(rotuloEntidade), certificado };
   } catch (e) {
-    return { fundos: [], erro: paraErroLote(e, "fundo") };
+    const erro = paraErroLote(e, "fundo");
+    return { fundos: [], certificado, erro };
   } finally {
     await navegador?.close().catch(() => {});
   }

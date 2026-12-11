@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { dividirPeriodo, formatarData, rotulo } from "../lib/crdc/periodos.ts";
+import { dataConfere, dividirPeriodo, formatarData, rotulo, valorDaData } from "../lib/crdc/periodos.ts";
+
+test("datas com hora, como a CRDC mostra: o 'até' vai até 23:59:59", () => {
+  assert.equal(valorDaData("2026-09-15", "de", "05/05/2026 00:00:00"), "15/09/2026 00:00:00");
+  assert.equal(valorDaData("2026-09-15", "ate", "08/05/2026 23:59:59"), "15/09/2026 23:59:59");
+  assert.equal(valorDaData("2026-09-15", "ate", "08/05/2026 10:00"), "15/09/2026 23:59");
+  assert.equal(valorDaData("2026-09-15", "ate", "08/05/2026"), "15/09/2026");
+  assert.equal(valorDaData("2026-09-15", "ate", ""), "15/09/2026 23:59:59");
+});
+
+test("confere o campo: data certa e, se tiver hora, a hora certa", () => {
+  assert.ok(dataConfere("15/09/2026 23:59:59", "2026-09-15", "ate"));
+  assert.ok(dataConfere("15/09/2026", "2026-09-15", "ate"));
+  assert.ok(dataConfere("15/09/2026 00:00", "2026-09-15", "de"));
+  assert.ok(!dataConfere("15/09/2026 00:00:00", "2026-09-15", "ate"), "o último dia ficaria de fora");
+  assert.ok(!dataConfere("16/09/2026 23:59:59", "2026-09-15", "ate"));
+});
 
 test("um dia de cada vez, como é feito à mão", () => {
   assert.deepEqual(dividirPeriodo("2026-09-15", "2026-09-17"), [

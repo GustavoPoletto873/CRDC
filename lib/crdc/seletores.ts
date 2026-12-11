@@ -5,21 +5,19 @@
 export const URL_PORTAL =
   process.env.CRDC_URL || "https://plataforma.crdc.com.br:8443/portal/comum/consulta/operacao/operacoes.jsf";
 
-// ---------- Login ----------
-export const LOGIN_USUARIO = 'input[type="text"], input[type="email"], input:not([type])';
-export const LOGIN_SENHA = 'input[type="password"]';
-export const BOTAO_ENTRAR = /^\s*(entrar|acessar|login|logar|conectar)\s*$/i;
-export const MENSAGENS_ERRO =
-  ".ui-messages-error, .ui-message-error, .ui-growl-item-container.ui-state-error, .alert-danger, .mensagem-erro";
+// ---------- Entrada (por certificado digital) ----------
+// Sem certificado, a CRDC devolve uma página de erro com este texto.
+export const TEXTO_SEM_CERTIFICADO = /certificado digital|certificado.*(inv[aá]lido|n[aã]o (foi )?(encontrado|reconhecido))|acesso negado/i;
 
 // ---------- Troca de fundo ----------
-// "Alterar" no topo abre a janela; "Alterar" dentro da janela confirma o fundo.
+// "ALTERAR" no topo (ao lado de "SAIR") abre a janela "ALTERAR TIPO DE ACESSO": um campo NOME,
+// o botão FILTRAR e a tabela NOME | CPF/CNPJ | TIPO com um botão "ALTERAR" em cada linha.
 export const BOTAO_ALTERAR = /^\s*alterar\s*$/i;
 export const JANELAS = '.ui-dialog, [role="dialog"], .modal-dialog';
-export const LISTAS_SUSPENSAS = ".ui-selectonemenu, .p-dropdown, .p-select";
-export const ITENS_LISTA_SUSPENSA =
-  ".ui-selectonemenu-items li, .ui-selectonemenu-item, .p-dropdown-item, .p-select-option, [role='option']";
-export const SUGESTOES_AUTOCOMPLETAR = ".ui-autocomplete-panel li, .ui-autocomplete-item, .p-autocomplete-item, [role='option']";
+export const TEXTO_JANELA_FUNDOS = /tipo de acesso|cpf\s*\/\s*cnpj/i;
+export const COLUNA_CPF_CNPJ: Coluna = { exatos: ["CPF/CNPJ", "CNPJ/CPF", "CNPJ", "CPF"], contem: "cnpj" };
+export const CAMPO_NOME_FUNDO = 'input[type="text"]:not([readonly]), input:not([type]):not([readonly]), input[type="search"]';
+export const PAGINA_PRIMEIRA = '.ui-paginator-first:not(.ui-state-disabled), .p-paginator-first:not(.p-disabled):not([disabled])';
 
 // ---------- Mensagem "INFO" (nem sempre aparece) ----------
 export const CAIXAS_MENSAGEM =
@@ -30,15 +28,21 @@ export const BOTOES_FECHAR_MENSAGEM =
 export const BOTAO_OK = /^\s*(ok|fechar|close|×|x)\s*$/i;
 
 // ---------- Menus ----------
-// Cada item é um passo do menu. Se o primeiro não existir, o app tenta direto o seguinte.
-export const MENU_DUPLICATAS = [/^\s*gest[aã]o de duplicatas\s*$/i];
-export const MENU_TERMOS = [/^\s*termos\s*$/i, /^\s*formaliza[cç][aã]o\s*$/i];
+// Cada tela tem caminhos possíveis, tentados na ordem; cada caminho é a sequência de cliques.
+// Na barra da CRDC: GESTÃO DE DUPLICATAS | OPERAÇÕES PENDENTES | FORMALIZAÇÃO | ...
+export const MENU_DUPLICATAS = [[/^\s*gest[aã]o de duplicatas\s*$/i]];
+export const MENU_TERMOS = [[/^\s*formaliza[cç][aã]o\s*$/i], [/^\s*termos\s*$/i, /^\s*formaliza[cç][aã]o\s*$/i]];
+
+// Botões que o app nunca pode clicar (assinam, apagam ou mudam algo no portal).
+export const NUNCA_CLICAR = /assinar|nova assinatura|excluir|cancelar|aprovar|recusar|rejeitar|remover|apagar|enviar|sair|desfazer|liquidar|baixar t[ií]tulo/i;
 
 // ---------- Filtro por data ----------
 export const BOTAO_FILTROS = /^\s*filtros?\s*$/i;
 export const BOTAO_FILTRAR = /^\s*filtrar\s*$/i;
-// Campos "de" e "até": o app usa os dois primeiros campos de data visíveis.
-// Cada item da lista é uma tentativa, na ordem.
+// Campos "de" e "até": primeiro pelos rótulos (DE / ATÉ); se não achar, os dois primeiros
+// campos de data visíveis. Cada item da lista é uma tentativa, na ordem.
+export const ROTULOS_DATA_DE = ["de", "data de", "data inicial", "periodo de", "inicio"];
+export const ROTULOS_DATA_ATE = ["ate", "data ate", "data final", "periodo ate", "fim"];
 export const CAMPOS_DATA = [
   'input.hasDatepicker, .ui-calendar input[type="text"], input.ui-datepicker-input, .p-datepicker input, .p-calendar input, input[type="date"]',
   'input[id*="data" i], input[name*="data" i]',
@@ -46,6 +50,7 @@ export const CAMPOS_DATA = [
 // Se o app pegar os campos errados, coloque aqui o seletor exato de cada um (ex.: "#formFiltro\\:dataInicio_input").
 export const CAMPO_DATA_DE = "";
 export const CAMPO_DATA_ATE = "";
+// Formato da data; a hora (00:00:00 / 23:59:59) é acrescentada quando o campo usa hora.
 export const FORMATO_DATA = "dd/MM/yyyy";
 export const CALENDARIO = ".ui-datepicker, .p-datepicker";
 export const CALENDARIO_ANTERIOR = ".ui-datepicker-prev, .p-datepicker-prev";

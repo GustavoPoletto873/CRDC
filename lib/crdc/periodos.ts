@@ -52,6 +52,34 @@ export function formatarData(iso: string, formato = "dd/MM/yyyy"): string {
   return formato.replace("yyyy", ano).replace("MM", mes).replace("dd", dia);
 }
 
+export type Ponta = "de" | "ate";
+
+const HORA: Record<Ponta, string> = { de: "00:00:00", ate: "23:59:59" };
+
+/**
+ * Texto a colocar no campo de data do portal. A CRDC mostra data e hora
+ * ("05/05/2026 00:00:00" e "08/05/2026 23:59:59"): o "de" começa à meia-noite e o
+ * "até" termina às 23:59:59, senão o último dia fica de fora. `modelo` é o que o
+ * campo mostrava antes; ele diz se o campo usa hora, e com ou sem segundos.
+ */
+export function valorDaData(iso: string, ponta: Ponta, modelo: string, formato = "dd/MM/yyyy"): string {
+  const data = formatarData(iso, formato);
+  const valor = modelo.trim();
+  if (/\b\d{1,2}:\d{2}:\d{2}\b/.test(valor)) return `${data} ${HORA[ponta]}`;
+  if (/\b\d{1,2}:\d{2}\b/.test(valor)) return `${data} ${HORA[ponta].slice(0, 5)}`;
+  return valor ? data : `${data} ${HORA[ponta]}`; // campo vazio: usa o padrão do portal
+}
+
+/** O campo ficou com a data certa (e, se tiver hora, com a hora certa)? */
+export function dataConfere(valor: string, iso: string, ponta: Ponta, formato = "dd/MM/yyyy"): boolean {
+  const data = formatarData(iso, formato);
+  const texto = valor.trim();
+  if (!texto.startsWith(data)) return false;
+  const hora = texto.slice(data.length).trim();
+  if (!hora) return true;
+  return /^\d{2}:\d{2}(:\d{2})?$/.test(hora) && HORA[ponta].startsWith(hora);
+}
+
 export function rotulo(janela: Janela): string {
   return janela.de === janela.ate
     ? formatarData(janela.de)

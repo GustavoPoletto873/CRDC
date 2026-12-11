@@ -17,3 +17,11 @@ next-env.d.ts
 *.zip
 saida/
 tests/.saida/
+
+# certificados digitais e chaves (nunca no GitHub)
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer

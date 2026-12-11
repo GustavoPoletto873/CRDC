@@ -6,46 +6,38 @@
 <style>
   body { font-family: sans-serif; margin: 20px; }
   .oculto { display: none !important; }
-  .ui-dialog { position: fixed; top: 90px; left: 30%; background: #fff; border: 1px solid #888; padding: 14px; z-index: 10; min-width: 360px; }
+  #topo { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+  .ui-dialog { position: fixed; top: 70px; left: 25%; background: #fff; border: 1px solid #888; padding: 14px; z-index: 10; min-width: 520px; }
   .ui-datepicker { position: fixed; top: 200px; left: 40%; background: #fff; border: 1px solid #333; padding: 6px; z-index: 30; }
   .ui-datepicker td a { display: inline-block; width: 22px; text-align: center; }
   .ui-blockui { position: fixed; inset: 0; background: rgba(0,0,0,.2); z-index: 50; }
-  #menu li { display: inline-block; margin-right: 16px; position: relative; }
-  #submenuTermos { position: absolute; top: 18px; left: 0; background: #eee; padding: 6px; list-style: none; }
+  #menu li { display: inline-block; margin-right: 16px; }
+  .ui-panel-titlebar { cursor: pointer; background: #eee; padding: 4px; }
   table { border-collapse: collapse; } td, th { border: 1px solid #ccc; padding: 4px 8px; }
 </style>
 </head>
 <body>
-<div id="login">
-  <form onsubmit="return false">
-    <label>Usuário <input type="text" id="usuario"></label>
-    <label>Senha <input type="password" id="senha"></label>
-    <button type="button" id="entrar">Entrar</button>
-    <div class="ui-messages-error oculto" id="erroLogin">Usuário ou senha inválidos.</div>
-  </form>
-</div>
-
-<div id="app" class="oculto">
-  <div>Fundo: <span id="fundoAtual">FIDC PADRAO</span>
-    <button type="button" id="abrirAlterar"><span class="ui-button-text">Alterar</span></button></div>
+<!-- Sem formulário de login: a CRDC identifica pelo certificado digital na conexão. -->
+<div id="app">
+  <div id="topo">
+    <div class="usuario"><b>USUARIO FICTICIO</b><br><span id="empresaAtual">DENVER TESTE</span><br><span id="tipoAtual">AGENTE FINANCEIRO</span></div>
+    <button type="button" id="abrirAlterar" class="ui-button"><span class="ui-button-text">ALTERAR</span></button>
+    <button type="button" id="sair" class="ui-button"><span class="ui-button-text">SAIR</span></button>
+  </div>
   <ul role="menubar" id="menu">
-    <li role="none"><a role="menuitem" href="#" id="menuDup">Gestão de Duplicatas</a></li>
-    <li role="none" id="menuTermosLi"><a role="menuitem" href="#" id="menuTermos">Termos</a>
-      <ul class="oculto" id="submenuTermos" role="menu"><li role="none"><a role="menuitem" href="#" id="menuForm">Formalização</a></li></ul>
-    </li>
+    <li role="none"><a role="menuitem" href="#" id="menuDup">GESTÃO DE DUPLICATAS</a></li>
+    <li role="none"><a role="menuitem" href="#" id="menuPend">OPERAÇÕES PENDENTES</a></li>
+    <li role="none"><a role="menuitem" href="#" id="menuForm">FORMALIZAÇÃO</a></li>
+    <li role="none"><a role="menuitem" href="#" id="menuDocs">DOCUMENTOS DE FORMALIZAÇÃO</a></li>
   </ul>
   <div id="tela"></div>
 </div>
 
-<div class="ui-dialog oculto" role="dialog" id="dlgFundo" aria-label="Alterar fundo">
-  <div>Selecionar fundo</div>
-  <select id="selFundo">
-    <option value="">Selecione...</option>
-    <option value="1">FIDC ALFA MULTISSETORIAL</option>
-    <option value="2">FIDC BETA RECEBIVEIS</option>
-    <option value="3">FIDC BETA RECEBIVEIS II</option>
-  </select>
-  <button type="button" id="confirmarFundo">Alterar</button>
+<div class="ui-dialog oculto" role="dialog" id="dlgFundo" aria-label="Alterar tipo de acesso">
+  <div class="ui-dialog-titlebar"><span class="ui-dialog-title">ALTERAR TIPO DE ACESSO</span></div>
+  <label>NOME <input type="text" id="filtroNome"></label>
+  <button type="button" id="filtrarFundos">FILTRAR</button>
+  <div id="tabFundos"></div>
 </div>
 
 <div class="ui-dialog oculto" role="dialog" id="dlgInfo" aria-label="Mensagem">
@@ -69,45 +61,86 @@
 <script>
 const PDF = "JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"; // %PDF-1.4 mínimo
 const XML = btoa('<?xml version="1.0"?><nfe>teste</nfe>');
+const BETA = "22.222.222/0001-22"; // só este fundo tem duplicatas e termos
+const ENTIDADES = [
+  ["FIDC ALFA MULTISSETORIAL", "11.111.111/0001-11", "FUNDO"],
+  ["FIDC BETA RECEBIVEIS", BETA, "FUNDO"],
+  ["FIDC BETA RECEBIVEIS II", "33.333.333/0001-33", "FUNDO"],
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`FIDC GENERICO 0${n}`, `0${n}.000.000/0001-0${n}`, "FUNDO"]),
+  ["FIDC DELTA CREDITO", "44.444.444/0001-44", "FUNDO"], // o mesmo nome duas vezes, na 2ª página
+  ["FIDC DELTA CREDITO", "55.555.555/0001-55", "FUNDO"],
+];
+// Horários dentro do dia: só aparecem se o "até" for até 23:59:59.
 const DUPLICATAS = {
-  "2026-09-15": [{ nfe: "000123", sacado: "SACADO UM", xml: false }, { nfe: "555", sacado: "SACADO DOIS", xml: true }],
-  "2026-09-16": ["201", "202", "203", "204", "205"].map((n) => ({ nfe: n, sacado: "SACADO " + n, xml: false }))
-    .concat([{ nfe: "000456", sacado: "SACADO SEIS", xml: true }]),
+  "2026-09-15": [{ nfe: "000123", sacado: "SACADO UM", hora: "09:10", xml: false }, { nfe: "555", sacado: "SACADO DOIS", hora: "17:45", xml: true }],
+  "2026-09-16": ["201", "202", "203", "204", "205"].map((n) => ({ nfe: n, sacado: "SACADO " + n, hora: "11:00", xml: false }))
+    .concat([{ nfe: "000456", sacado: "SACADO SEIS", hora: "14:30", xml: true }]),
 };
 const TERMOS = {
   "2026-09-15": [
-    { emitente: "ALFA COMERCIO DE PECAS LTDA - 00.000.000/0001-91", termo: "T-1" },
-    { emitente: "OMEGA LTDA", termo: "T-2" },
+    { emitente: "ALFA COMERCIO DE PECAS LTDA - 00.000.000/0001-91", termo: "T-1", hora: "10:00" },
+    { emitente: "OMEGA LTDA", termo: "T-2", hora: "12:00" },
   ],
-  "2026-09-16": [{ emitente: "EPSILON DISTRIBUIDORA DE ALIM...", termo: "T-3" }],
+  "2026-09-16": [{ emitente: "EPSILON DISTRIBUIDORA DE ALIM...", termo: "T-3", hora: "16:20" }],
 };
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const $ = (id) => document.getElementById(id);
 const mostrar = (el, sim) => el.classList.toggle("oculto", !sim);
+let fundoAtual = "";
 
 // "AJAX": a tela fica bloqueada por um tempo, como no PrimeFaces.
-function ajax(feito, ms = 350) {
+function ajax(feito, ms = 300) {
   mostrar($("bloqueio"), true);
   setTimeout(() => { mostrar($("bloqueio"), false); feito(); }, ms);
 }
+function estragar(motivo) { // o app clicou onde não devia: a tela some e o teste falha
+  document.body.innerHTML = `<h1>${motivo}</h1>`;
+}
 
-$("entrar").onclick = () => ajax(() => {
-  if ($("usuario").value && $("senha").value === "senha-teste") { mostrar($("login"), false); mostrar($("app"), true); }
-  else mostrar($("erroLogin"), true);
+$("sair").onclick = () => estragar("Sessão encerrada (clicou em SAIR)");
+
+// ---------- Janela "Alterar tipo de acesso": tabela com ALTERAR em cada linha, 10 por página ----------
+let fundosFiltrados = ENTIDADES, paginaFundos = 0;
+$("abrirAlterar").onclick = () => ajax(() => { $("filtroNome").value = ""; fundosFiltrados = ENTIDADES; paginaFundos = 0; desenharFundos(); mostrar($("dlgFundo"), true); });
+$("filtrarFundos").onclick = () => ajax(() => {
+  const nome = $("filtroNome").value.trim().toUpperCase();
+  fundosFiltrados = ENTIDADES.filter((e) => e[0].includes(nome));
+  paginaFundos = 0; desenharFundos();
 });
-$("abrirAlterar").onclick = () => ajax(() => mostrar($("dlgFundo"), true));
-$("confirmarFundo").onclick = () => ajax(() => {
-  const sel = $("selFundo");
-  $("fundoAtual").textContent = sel.options[sel.selectedIndex].text;
-  mostrar($("dlgFundo"), false);
-  if (sel.value === "2") mostrar($("dlgInfo"), true); // a mensagem INFO nem sempre aparece
-});
+function desenharFundos() {
+  const inicio = paginaFundos * 10, pagina = fundosFiltrados.slice(inicio, inicio + 10);
+  const primeira = paginaFundos === 0, ultima = inicio + 10 >= fundosFiltrados.length;
+  $("tabFundos").innerHTML = `
+    <div class="ui-datatable">
+      <table><thead><tr><th><span class="ui-column-title">NOME</span></th><th><span class="ui-column-title">CPF/CNPJ</span></th>
+        <th><span class="ui-column-title">TIPO</span></th><th></th></tr></thead>
+      <tbody>${pagina.length ? pagina.map((e, i) => `<tr><td>${e[0]}</td><td>${e[1]}</td><td>${e[2]}</td>
+        <td><button type="button" class="alterarLinha" data-i="${inicio + i}">ALTERAR</button></td></tr>`).join("")
+        : '<tr class="ui-datatable-empty-message"><td colspan="4">Nenhum registro encontrado.</td></tr>'}</tbody></table>
+      <div class="ui-paginator">
+        <a href="#" class="ui-paginator-first ${primeira ? "ui-state-disabled" : ""}">|&lt;</a>
+        <span>${fundosFiltrados.length ? inicio + 1 : 0}-${inicio + pagina.length} de ${fundosFiltrados.length}</span>
+        <a href="#" class="ui-paginator-next ${ultima ? "ui-state-disabled" : ""}">&gt;&gt;</a>
+      </div>
+    </div>`;
+  $("tabFundos").querySelector(".ui-paginator-first").onclick = (e) => { e.preventDefault(); if (!primeira) ajax(() => { paginaFundos = 0; desenharFundos(); }); };
+  $("tabFundos").querySelector(".ui-paginator-next").onclick = (e) => { e.preventDefault(); if (!ultima) ajax(() => { paginaFundos++; desenharFundos(); }); };
+  $("tabFundos").querySelectorAll("button.alterarLinha").forEach((b) => b.onclick = () => ajax(() => {
+    const e = fundosFiltrados[Number(b.dataset.i)];
+    fundoAtual = e[1]; $("empresaAtual").textContent = e[0]; $("tipoAtual").textContent = e[2];
+    mostrar($("dlgFundo"), false);
+    $("tela").innerHTML = "";
+    if (e[1] === BETA) mostrar($("dlgInfo"), true); // a mensagem INFO nem sempre aparece
+  }));
+}
 $("fecharInfo").onclick = (e) => { e.preventDefault(); mostrar($("dlgInfo"), false); };
 $("menuDup").onclick = (e) => { e.preventDefault(); ajax(() => telaDuplicatas()); };
-$("menuTermosLi").onmouseenter = () => mostrar($("submenuTermos"), true);
-$("menuForm").onclick = (e) => { e.preventDefault(); mostrar($("submenuTermos"), false); ajax(() => telaTermos()); };
+$("menuForm").onclick = (e) => { e.preventDefault(); ajax(() => telaTermos()); };
+$("menuPend").onclick = (e) => { e.preventDefault(); ajax(() => { $("tela").innerHTML = "<h3>OPERAÇÕES PENDENTES</h3><p>Nada aqui.</p>"; }); };
+$("menuDocs").onclick = (e) => { e.preventDefault(); ajax(() => telaDocumentos()); };
 
 // ---------- Calendário (parecido com o jQuery UI, com o botão Done) ----------
+// Ao escolher o dia, a hora volta para 00:00:00 (o app precisa corrigir o "até").
 let campoAtivo = null, mesCal = 9, anoCal = 2026; // começa em outubro/2026 para obrigar a voltar o mês
 function abrirCalendario(campo) {
   campoAtivo = campo; mesCal = 9; anoCal = 2026; desenharCalendario(); mostrar($("ui-datepicker-div"), true);
@@ -127,39 +160,52 @@ function desenharCalendario() {
   document.querySelectorAll(".ui-datepicker-calendar a").forEach((a) => a.onclick = (e) => {
     e.preventDefault();
     const dd = String(a.dataset.dia).padStart(2, "0"), mm = String(mesCal + 1).padStart(2, "0");
-    campoAtivo.value = `${dd}/${mm}/${anoCal}`; // só fecha no Done
+    campoAtivo.value = `${dd}/${mm}/${anoCal} 00:00:00`; // só fecha no Done
   });
 }
 document.querySelector(".ui-datepicker-prev").onclick = (e) => { e.preventDefault(); if (--mesCal < 0) { mesCal = 11; anoCal--; } desenharCalendario(); };
 document.querySelector(".ui-datepicker-next").onclick = (e) => { e.preventDefault(); if (++mesCal > 11) { mesCal = 0; anoCal++; } desenharCalendario(); };
 document.querySelector(".ui-datepicker-close").onclick = () => mostrar($("ui-datepicker-div"), false);
 
-function paraIso(br) { const [d, m, a] = br.split(" ")[0].split("/"); return `${a}-${m}-${d}`; }
-function diasEntre(de, ate) {
-  const dias = []; for (let t = Date.parse(de + "T00:00:00Z"); t <= Date.parse(ate + "T00:00:00Z"); t += 86400000) dias.push(new Date(t).toISOString().slice(0, 10));
-  return dias;
+// "15/09/2026 23:59:59" -> "2026-09-15T23:59:59", para comparar como texto
+function paraIso(br) {
+  const [data, hora = "00:00:00"] = br.trim().split(/\s+/);
+  const [d, m, a] = data.split("/");
+  return `${a}-${m}-${d}T${hora.length === 5 ? hora + ":00" : hora}`;
+}
+function noPeriodo(base, de, ate) {
+  if (fundoAtual !== BETA) return [];
+  const [ini, fim] = [paraIso(de), paraIso(ate)];
+  return Object.entries(base).flatMap(([dia, linhas]) => linhas.map((r) => ({ ...r, data: dia })))
+    .filter((r) => { const t = `${r.data}T${r.hora}:00`; return t >= ini && t <= fim; });
+}
+function painelFiltros(prefixo, aberto, somenteLeitura) {
+  const ro = somenteLeitura ? "readonly" : "";
+  return `
+    <div class="ui-panel">
+      <div class="ui-panel-titlebar" id="tituloFiltros"><span class="ui-panel-title">FILTROS</span></div>
+      <div class="ui-panel-content ${aberto ? "" : "oculto"}" id="conteudoFiltros">
+        <table><tr>
+          <td><label for="${prefixo}:emissao">EMISSÃO</label></td><td><span class="ui-calendar" id="${prefixo}:emissao"><input id="${prefixo}:emissao_input" type="text" value="01/01/2026"></span></td>
+          <td><label for="${prefixo}:de">DE</label></td><td><span class="ui-calendar" id="${prefixo}:de"><input id="${prefixo}:de_input" type="text" ${ro} value="05/05/2026 00:00:00"></span></td>
+          <td><label for="${prefixo}:ate">ATÉ</label></td><td><span class="ui-calendar" id="${prefixo}:ate"><input id="${prefixo}:ate_input" type="text" ${ro} value="08/05/2026 23:59:59"></span></td>
+          <td><label>Nº OP</label></td><td><input type="text" id="numOp"></td>
+        </tr></table>
+        <button type="button" id="btnFiltrar">FILTRAR</button>
+      </div>
+    </div>`;
+}
+function ligarFiltros(prefixo, aoFiltrar) {
+  $("tituloFiltros").onclick = () => mostrar($("conteudoFiltros"), !$("conteudoFiltros").classList.contains("oculto") ? false : true);
+  for (const campo of ["de", "ate"]) $(`${prefixo}:${campo}_input`).onclick = (e) => abrirCalendario(e.target);
+  $("btnFiltrar").onclick = () => ajax(() => aoFiltrar($(`${prefixo}:de_input`).value, $(`${prefixo}:ate_input`).value));
 }
 
-// ---------- Duplicatas: filtro numa janela, campos só pelo calendário ----------
+// ---------- Gestão de Duplicatas: painel FILTROS fechado, campos só pelo calendário ----------
 let dupFiltradas = [], dupPorPagina = 2, dupPagina = 0;
 function telaDuplicatas() {
-  $("tela").innerHTML = `
-    <h3>Gestão de Duplicatas</h3>
-    <button type="button" id="btnFiltros">Filtros</button>
-    <div class="ui-dialog oculto" role="dialog" id="dlgFiltro" aria-label="Filtros">
-      <label>Data de <span class="ui-calendar"><input type="text" class="hasDatepicker" id="dupDe" readonly></span></label>
-      <label>até <span class="ui-calendar"><input type="text" class="hasDatepicker" id="dupAte" readonly></span></label>
-      <button type="button" id="btnFiltrar">Filtrar</button>
-    </div>
-    <div id="resultado"></div>`;
-  $("btnFiltros").onclick = () => ajax(() => mostrar($("dlgFiltro"), true), 150);
-  $("dupDe").onclick = () => abrirCalendario($("dupDe"));
-  $("dupAte").onclick = () => abrirCalendario($("dupAte"));
-  $("btnFiltrar").onclick = () => ajax(() => {
-    mostrar($("dlgFiltro"), false);
-    dupFiltradas = diasEntre(paraIso($("dupDe").value), paraIso($("dupAte").value)).flatMap((d) => (DUPLICATAS[d] || []).map((r) => ({ ...r, data: d })));
-    dupPagina = 0; desenharDuplicatas();
-  });
+  $("tela").innerHTML = `<h3>GESTÃO DE DUPLICATAS</h3>${painelFiltros("fDup", false, true)}<div id="resultado"></div>`;
+  ligarFiltros("fDup", (de, ate) => { dupFiltradas = noPeriodo(DUPLICATAS, de, ate); dupPagina = 0; desenharDuplicatas(); });
 }
 function desenharDuplicatas() {
   const inicio = dupPagina * dupPorPagina, pagina = dupFiltradas.slice(inicio, inicio + dupPorPagina);
@@ -182,35 +228,42 @@ function desenharDuplicatas() {
       </div>
     </div>`;
   document.querySelector(".ui-paginator-rpp-options").onchange = (e) => ajax(() => { dupPorPagina = Number(e.target.value); dupPagina = 0; desenharDuplicatas(); });
-  document.querySelector(".ui-paginator-next").onclick = (e) => { e.preventDefault(); if (!ultima) ajax(() => { dupPagina++; desenharDuplicatas(); }); };
+  document.querySelector("#resultado .ui-paginator-next").onclick = (e) => { e.preventDefault(); if (!ultima) ajax(() => { dupPagina++; desenharDuplicatas(); }); };
 }
 
-// ---------- Termos: filtro na própria tela, campos de digitar ----------
+// ---------- Formalização: painel aberto, campos de digitar, botões de assinar que não podem ser clicados ----------
+function baixarPdf(nome) {
+  const a = document.createElement("a");
+  a.href = "data:application/pdf;base64," + PDF; a.download = nome;
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function telaTermos() {
   $("tela").innerHTML = `
-    <h3>Formalização</h3>
-    <button type="button" id="btnFiltros">Filtros</button>
-    <div id="painelFiltro" class="oculto">
-      <label>Data de <span class="ui-calendar"><input type="text" class="hasDatepicker" id="terDe"></span></label>
-      <label>até <span class="ui-calendar"><input type="text" class="hasDatepicker" id="terAte"></span></label>
-      <button type="button" id="btnFiltrar">Filtrar</button>
-    </div>
-    <div id="resultado"></div>`;
-  $("btnFiltros").onclick = () => mostrar($("painelFiltro"), true);
-  $("terDe").onclick = () => abrirCalendario($("terDe"));
-  $("terAte").onclick = () => abrirCalendario($("terAte"));
-  $("btnFiltrar").onclick = () => ajax(() => {
-    const linhas = diasEntre(paraIso($("terDe").value), paraIso($("terAte").value)).flatMap((d) => (TERMOS[d] || []).map((r) => ({ ...r, data: d })));
+    <h3>FORMALIZAÇÃO</h3>
+    <button type="button" id="assinarTudo">ASSINAR</button> <button type="button" id="novaAssinatura">NOVA ASSINATURA</button>
+    ${painelFiltros("fTer", true, false)}<div id="resultado"></div>`;
+  $("assinarTudo").onclick = () => estragar("Clicou em ASSINAR");
+  $("novaAssinatura").onclick = () => estragar("Clicou em NOVA ASSINATURA");
+  ligarFiltros("fTer", (de, ate) => {
+    const linhas = noPeriodo(TERMOS, de, ate);
     $("resultado").innerHTML = linhas.length ? `
       <table><thead><tr><th>Data</th><th>Emitente</th><th>Nº Termo</th><th>Ações</th></tr></thead><tbody>
       ${linhas.map((r) => `<tr><td>${r.data}</td><td>${r.emitente}</td><td>${r.termo}</td>
-        <td><button type="button" class="baixar" data-termo="${r.termo}">PDF/A</button></td></tr>`).join("")}
+        <td><button type="button" class="assinar" title="Assinar PDF/A">✍</button>
+            <button type="button" class="baixar" data-termo="${r.termo}">PDF/A</button></td></tr>`).join("")}
       </tbody></table>` : "<p>Nenhum registro encontrado.</p>";
-    document.querySelectorAll("button.baixar").forEach((b) => b.onclick = () => {
-      const a = document.createElement("a");
-      a.href = "data:application/pdf;base64," + PDF; a.download = "termo_" + b.dataset.termo + ".pdf";
-      document.body.appendChild(a); a.click(); a.remove();
-    });
+    document.querySelectorAll("button.assinar").forEach((b) => b.onclick = () => estragar("Clicou em Assinar PDF/A"));
+    document.querySelectorAll("button.baixar").forEach((b) => b.onclick = () => baixarPdf("termo_" + b.dataset.termo + ".pdf"));
+  });
+}
+
+// ---------- Documentos de Formalização: outra tela com "Emitente" (o app não deve vir parar aqui) ----------
+function telaDocumentos() {
+  $("tela").innerHTML = `<h3>DOCUMENTOS DE FORMALIZAÇÃO</h3>${painelFiltros("fDoc", true, false)}<div id="resultado"></div>`;
+  ligarFiltros("fDoc", () => {
+    $("resultado").innerHTML = `<table><thead><tr><th>Emitente</th><th>Documento</th><th>Ações</th></tr></thead><tbody>
+      <tr><td>ALFA COMERCIO DE PECAS LTDA</td><td>DOC-9</td><td><button type="button" class="baixar">PDF/A</button></td></tr></tbody></table>`;
+    document.querySelector("button.baixar").onclick = () => baixarPdf("documento_errado.pdf");
   });
 }
 </script>

@@ -1,11 +1,12 @@
 // Passos no portal da CRDC, feitos com o Playwright.
 // Os textos e seletores da tela ficam em seletores.ts.
 import { readFile } from "node:fs/promises";
-import type { Download, Locator, Page, Request } from "playwright-core";
+import type { Download, Locator, Page, Request, Response } from "playwright-core";
 
-import { formatarData } from "./periodos.ts";
+import type { Acesso } from "./certificado.ts";
+import { entidadesDaTabela, escolherEntidade, nomeProcurado, rotuloEntidade, type Entidade } from "./fundos.ts";
+import { dataConfere, valorDaData, type Ponta } from "./periodos.ts";
 import * as S from "./seletores.ts";
-import { opcoesParecidas } from "./texto.ts";
 import type { ArquivoBaixado } from "./tipos.ts";
 
 /** Algo na tela não estava como esperado. A mensagem diz o que aconteceu, em português. */
@@ -31,16 +32,23 @@ export interface LinhaPortal {
 
 export type Arquivo = ArquivoBaixado;
 
-export interface Acesso {
-  nome: string; // "Azumi" ou "Planner"
-  usuario: string;
-  senha: string;
+interface Tabela {
+  cabecalho: string[];
+  linhas: LinhaPortal[];
+}
+
+interface PaginaDeFundos {
+  entidades: Entidade[];
+  linhas: LinhaPortal[];
 }
 
 type Escopo = Page | Locator;
 
-/** Lê a tabela que tem a coluna procurada e marca as linhas para o Playwright achar depois. */
-const LER_TABELA = (arg: { exatos: string[]; contem: string }) => {
+/**
+ * Lê, dentro de `raiz`, a tabela que tem a coluna procurada e marca as linhas
+ * (data-crdc-linha) para o Playwright achar depois.
+ */
+const LER_TABELA = (raiz: Element, arg: { exatos: string[]; contem: string }) => {
   const norm = (s: string) =>
     (s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const visivel = (el: Element) => {
@@ -51,7 +59,7 @@ const LER_TABELA = (arg: { exatos: string[]; contem: string }) => {
   const contem = norm(arg.contem);
   document.querySelectorAll("[data-crdc-linha]").forEach((e) => e.removeAttribute("data-crdc-linha"));
   document.querySelectorAll("[data-crdc-tabela]").forEach((e) => e.removeAttribute("data-crdc-tabela"));
-  const blocos = Array.from(document.querySelectorAll(".ui-datatable, .p-datatable, table")).filter(
+  const blocos = Array.from(raiz.querySelectorAll(".ui-datatable, .p-datatable, table")).filter(
     (el) => visivel(el) && !(el.tagName === "TABLE" && el.closest(".ui-datatable, .p-datatable")),
   );
   for (const modo of ["exato", "contem"]) {
@@ -93,6 +101,46 @@ const LER_TABELA = (arg: { exatos: string[]; contem: string }) => {
   return null;
 };
 
+/** Acha os campos de data pelos rótulos ("DE" / "ATÉ") e marca com data-crdc-data. */
+const MARCAR_DATAS = (raiz: Element, arg: { de: string[]; ate: string[] }) => {
+  const norm = (s: string) =>
+    (s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[:*]/g, " ").replace(/\s+/g, " ").trim();
+  const visivel = (el: Element) => {
+    const h = el as HTMLElement;
+    return !!(h.offsetWidth || h.offsetHeight || h.getClientRects().length);
+  };
+  document.querySelectorAll("[data-crdc-data]").forEach((e) => e.removeAttribute("data-crdc-data"));
+  const pareceData = (i: HTMLInputElement) =>
+    !i.value.trim() ||
+    /\d{1,2}\/\d{1,2}\/\d{4}/.test(i.value) ||
+    !!i.closest(".ui-calendar, .p-calendar, .p-datepicker") ||
+    i.classList.contains("hasDatepicker");
+  const campos = Array.from(raiz.querySelectorAll("input")).filter(
+    (i) => !["hidden", "checkbox", "radio", "button", "submit"].includes((i.type || "").toLowerCase()) && visivel(i),
+  );
+  const achar = (nomes: string[]) => {
+    const rotulos = Array.from(raiz.querySelectorAll("label, span, td, th, div, legend, b, strong, p")).filter(
+      (el) => visivel(el) && nomes.includes(norm((el as HTMLElement).innerText)),
+    );
+    for (const r of rotulos) {
+      const para = r.getAttribute("for");
+      let campo: Element | null = para ? document.getElementById(para) || document.getElementById(`${para}_input`) : null;
+      if (campo && campo.tagName !== "INPUT") campo = campo.querySelector("input");
+      if (!campo) campo = r.querySelector("input");
+      if (!campo) campo = campos.find((c) => r.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ?? null;
+      const input = campo as HTMLInputElement | null;
+      if (input && campos.includes(input) && pareceData(input)) return input;
+    }
+    return null;
+  };
+  const de = achar(arg.de);
+  const ate = achar(arg.ate);
+  if (!de || !ate || de === ate) return false;
+  de.setAttribute("data-crdc-data", "de");
+  ate.setAttribute("data-crdc-data", "ate");
+  return true;
+};
+
 /** A tela ainda está trabalhando (fila de AJAX do PrimeFaces ou tela bloqueada)? */
 const TELA_OCUPADA = () => {
   try {
@@ -131,9 +179,28 @@ const MES_DO_CALENDARIO = (el: Element) => {
   return mes && ano ? { mes, ano } : null;
 };
 
+/** Texto, título e descrição de um botão, para conferir o que ele faz antes de clicar. */
+const DESCREVER_BOTAO = (el: Element) =>
+  [
+    (el as HTMLElement).innerText,
+    el.getAttribute("title"),
+    el.getAttribute("aria-label"),
+    el.getAttribute("value"),
+    el.querySelector("[title]")?.getAttribute("title"),
+    el.querySelector("img[alt]")?.getAttribute("alt"),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+
 function extensao(nome: string): string {
   const m = /\.[a-z0-9]{2,5}$/i.exec(nome);
   return m ? m[0].toLowerCase() : "";
+}
+
+function assinaturaDaPagina(linhas: Array<{ celulas: string[] }>): string {
+  return linhas.map((l) => l.celulas.join("|")).join("\n");
 }
 
 export class PortalCRDC {
@@ -204,10 +271,10 @@ export class PortalCRDC {
     return new ErroPortal(mensagem, etapa, print);
   }
 
-  private async acharClicavel(escopo: Escopo, nome: RegExp, descricao: string, etapa: string, ultimo = false) {
+  private async acharClicavel(escopo: Escopo, nome: RegExp, descricao: string, etapa: string) {
     const alvo = this.clicaveis(escopo, nome);
     if (!(await this.aparece(alvo, S.TEMPO_PADRAO))) throw await this.erro(etapa, `Não achei ${descricao} na tela.`);
-    return ultimo ? alvo.last() : alvo.first();
+    return alvo.first();
   }
 
   private async clicarEEsperar(alvo: Locator): Promise<void> {
@@ -220,157 +287,180 @@ export class PortalCRDC {
     return (await janelas.count()) ? janelas.last() : null;
   }
 
-  private async esperarJanela(ms = 5_000): Promise<Locator | null> {
-    const janelas = this.visiveis(this.page.locator(S.JANELAS));
-    return (await this.aparece(janelas, ms)) ? janelas.last() : null;
-  }
+  // ------------------------------------------------------------------ entrada
 
-  // ------------------------------------------------------------------ login
-
+  /** Abre o portal. O certificado vai na conexão (clientCertificates do contexto), não num formulário. */
   async entrar(url: string, acesso: Acesso): Promise<void> {
-    if (!acesso.usuario || !acesso.senha) {
-      throw new ErroPortal(`Falta o usuário ou a senha da ${acesso.nome} nas variáveis do app.`, "login");
-    }
-    this.log(`Abrindo o portal da CRDC (${acesso.nome})`);
+    if (acesso.problema) throw new ErroPortal(acesso.problema, "login");
+    if (!acesso.certificado) throw new ErroPortal("Falta o certificado da CRDC nas variáveis do app.", "login");
+    const titular = acesso.certificado.titular;
+    this.log(`Abrindo o portal da CRDC (${acesso.nome}) com o certificado de ${titular}`);
+
+    let resposta: Response | null = null;
     try {
-      await this.page.goto(url, { waitUntil: "domcontentloaded", timeout: S.TEMPO_PADRAO * 2 });
-    } catch {
+      resposta = await this.page.goto(url, { waitUntil: "domcontentloaded", timeout: S.TEMPO_PADRAO * 2 });
+    } catch (e) {
+      const texto = e instanceof Error ? e.message : String(e);
+      if (/ssl|cert|tls|handshake/i.test(texto)) {
+        const codigo = (/net::[A-Z_]+/.exec(texto) ?? ["erro na conexão segura"])[0];
+        throw await this.erro(
+          "login",
+          `A CRDC não aceitou a conexão com o certificado de ${titular} (${codigo}). Confira se é o certificado de acesso à CRDC e se está na validade.`,
+        );
+      }
       throw await this.erro("login", "O portal da CRDC não abriu. Ele pode estar fora do ar ou bloqueando o acesso a partir do servidor.");
     }
     await this.esperar();
-    const senha = this.visiveis(this.page.locator(S.LOGIN_SENHA));
-    if (!(await this.aparece(senha, 8_000))) {
-      this.log("A tela de login não apareceu; seguindo como já conectado");
-      return;
-    }
-    await this.visiveis(this.page.locator(S.LOGIN_USUARIO)).first().fill(acesso.usuario);
-    await senha.first().fill(acesso.senha);
-    await this.clicarEEsperar(await this.acharClicavel(this.page, S.BOTAO_ENTRAR, "o botão de entrar", "login"));
 
-    const limite = Date.now() + S.TEMPO_LOGIN;
-    while (Date.now() < limite) {
-      if (!(await senha.count())) break;
-      const erro = this.visiveis(this.page.locator(S.MENSAGENS_ERRO));
-      if (await erro.count()) {
-        const texto = (await erro.first().innerText()).trim();
-        throw await this.erro("login", `O portal recusou o login da ${acesso.nome}: "${texto}". Confira usuário e senha nas variáveis do app.`);
+    const status = resposta?.status() ?? 0;
+    const alterar = this.clicaveis(this.page, S.BOTAO_ALTERAR);
+    if (status >= 400 || !(await this.aparece(alterar, S.TEMPO_LOGIN))) {
+      const texto = (await this.page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      if (status === 401 || status === 403 || S.TEXTO_SEM_CERTIFICADO.test(texto)) {
+        throw await this.erro(
+          "login",
+          `A CRDC recusou o certificado de ${titular}${status ? ` (código ${status})` : ""}. Confira se ele é o certificado de acesso à CRDC, cadastrado para este usuário.`,
+        );
       }
-      await this.page.waitForTimeout(500);
+      if (status >= 400) throw await this.erro("login", `O portal respondeu com erro ${status}: "${texto.slice(0, 160)}".`);
+      throw await this.erro("login", 'Entrei no portal, mas não achei o botão "Alterar" no topo da tela.');
     }
-    if (await senha.count()) {
-      throw await this.erro(
-        "login",
-        "Não saí da tela de login. Se o portal pede captcha ou código por e-mail/SMS, esse passo não dá para automatizar.",
-      );
-    }
-    await this.esperar();
     await this.fecharInfo();
-    this.log("Login feito");
+    this.log("Portal aberto");
   }
 
   // ------------------------------------------------------------------ fundo
 
-  /** Nomes dos fundos da janela "Alterar" (pode voltar vazio se a lista for de digitar). */
-  async listarFundos(): Promise<string[]> {
-    await this.clicarEEsperar(await this.acharClicavel(this.page, S.BOTAO_ALTERAR, 'o botão "Alterar" (troca de fundo)', "fundo"));
-    const escopo = ((await this.esperarJanela()) ?? this.page) as Locator;
-
-    let maiorLista: string[] = [];
-    for (const lista of await this.visiveis(escopo.locator("select")).all()) {
-      const textos = await lista.evaluate((s) => Array.from((s as HTMLSelectElement).options).map((o) => o.text.trim()));
-      if (textos.length > maiorLista.length) maiorLista = textos;
-    }
-    if (!maiorLista.length) {
-      const menus = this.visiveis(escopo.locator(S.LISTAS_SUSPENSAS));
-      if (await menus.count()) {
-        await menus.first().click();
-        const itens = this.visiveis(this.page.locator(S.ITENS_LISTA_SUSPENSA));
-        if (await this.aparece(itens, 5_000)) maiorLista = (await itens.allInnerTexts()).map((t) => t.trim());
-        await this.page.keyboard.press("Escape");
-      }
-    }
-    return [...new Set(maiorLista.filter((t) => t && !/^selecione/i.test(t)))];
+  /** Clica em "Alterar" no topo e devolve a janela "Alterar tipo de acesso". */
+  private async abrirTrocaDeAcesso(): Promise<Locator> {
+    await this.clicarEEsperar(await this.acharClicavel(this.page, S.BOTAO_ALTERAR, 'o botão "Alterar" no topo', "fundo"));
+    const janelas = this.visiveis(this.page.locator(S.JANELAS));
+    const certa = janelas.filter({ hasText: S.TEXTO_JANELA_FUNDOS });
+    if (await this.aparece(certa, 10_000)) return certa.last();
+    if (await this.aparece(janelas, 2_000)) return janelas.last();
+    throw await this.erro("fundo", 'Cliquei em "Alterar", mas a janela "Alterar tipo de acesso" não abriu.');
   }
 
-  /** Troca o fundo pela janela "Alterar". Devolve o nome do fundo como aparece na CRDC. */
-  async escolherFundo(fundo: string): Promise<string> {
-    this.log(`Escolhendo o fundo ${fundo}`);
-    await this.clicarEEsperar(await this.acharClicavel(this.page, S.BOTAO_ALTERAR, 'o botão "Alterar" (troca de fundo)', "fundo"));
-    const escopo = (await this.esperarJanela()) ?? this.page;
-    const escolhido = await this.escolherOpcao(escopo, fundo);
-    await this.clicarEEsperar(
-      await this.acharClicavel(escopo, S.BOTAO_ALTERAR, 'o botão "Alterar" da janela de fundos', "fundo", true),
+  /** Lê a página atual da tabela NOME | CPF/CNPJ | TIPO da janela (espera ela carregar). */
+  private async lerJanela(janela: Locator, espera = 10_000): Promise<PaginaDeFundos | null> {
+    const limite = Date.now() + espera;
+    for (;;) {
+      const dados = await janela
+        .evaluate(LER_TABELA, { exatos: S.COLUNA_CPF_CNPJ.exatos, contem: S.COLUNA_CPF_CNPJ.contem })
+        .catch(() => null);
+      if (dados) {
+        const linhas = dados.linhas.map((celulas, indice) => ({
+          indice,
+          celulas,
+          valores: Object.fromEntries(dados.cabecalho.map((nome, j) => [nome || `Coluna ${j + 1}`, celulas[j] ?? ""])),
+          chave: celulas[dados.coluna] ?? "",
+          local: janela.locator(`[data-crdc-linha="${indice}"]`),
+        }));
+        return { entidades: entidadesDaTabela(dados.cabecalho, dados.linhas), linhas };
+      }
+      if (Date.now() >= limite) return null;
+      await this.page.waitForTimeout(300);
+    }
+  }
+
+  /** Escreve o nome no campo NOME da janela e clica em FILTRAR. Devolve false se a janela não tem filtro. */
+  private async filtrarJanela(janela: Locator, nome: string): Promise<boolean> {
+    const campo = this.visiveis(janela.locator(S.CAMPO_NOME_FUNDO)).first();
+    const botao = this.clicaveis(janela, S.BOTAO_FILTRAR);
+    if (!(await campo.count()) || !(await botao.count())) return false;
+    await campo.fill(nome);
+    await this.clicarEEsperar(botao.first());
+    return true;
+  }
+
+  /** Todas as páginas da tabela da janela. */
+  private async *paginasDaJanela(janela: Locator): AsyncGenerator<PaginaDeFundos> {
+    const vistas = new Set<string>();
+    for (let numero = 0; numero < 200; numero++) {
+      const pagina = await this.lerJanela(janela, numero ? 5_000 : 10_000);
+      if (!pagina) return;
+      const assinatura = assinaturaDaPagina(pagina.linhas);
+      if (vistas.has(assinatura)) return; // o paginador não avançou
+      vistas.add(assinatura);
+      yield pagina;
+      const seguinte = this.visiveis(janela.locator(S.PAGINA_SEGUINTE));
+      if (!(await seguinte.count())) return;
+      await this.clicarEEsperar(seguinte.first());
+    }
+  }
+
+  /** Fundos (e outros participantes) que o certificado pode escolher na janela "Alterar". */
+  async listarFundos(): Promise<Entidade[]> {
+    const janela = await this.abrirTrocaDeAcesso();
+    let primeira = await this.lerJanela(janela);
+    if (primeira && !primeira.linhas.length) {
+      await this.filtrarJanela(janela, ""); // a tabela pode começar vazia até clicar em FILTRAR
+      primeira = await this.lerJanela(janela);
+    }
+    if (!primeira) throw await this.erro("fundo", 'A janela "Alterar tipo de acesso" abriu, mas não achei a tabela NOME | CPF/CNPJ | TIPO.');
+    const todas = new Map<string, Entidade>();
+    for await (const pagina of this.paginasDaJanela(janela)) {
+      for (const e of pagina.entidades) if (e.nome) todas.set(rotuloEntidade(e), e);
+    }
+    await this.page.keyboard.press("Escape").catch(() => {});
+    return [...todas.values()];
+  }
+
+  /** Troca o fundo pela janela "Alterar". Devolve o fundo como aparece na CRDC (NOME — CNPJ — TIPO). */
+  async escolherFundo(procurado: string): Promise<string> {
+    this.log(`Escolhendo o fundo ${procurado}`);
+    const janela = await this.abrirTrocaDeAcesso();
+    const nome = nomeProcurado(procurado);
+    const filtrou = nome.length >= 3 && (await this.filtrarJanela(janela, nome));
+
+    let paginas = await this.lerTodasAsPaginas(janela);
+    let escolha = escolherEntidade(paginas.flatMap((p) => p.entidades), procurado);
+    if ("erro" in escolha && escolha.naoAchou && filtrou) {
+      // O filtro do portal pode não aceitar o nome do jeito que foi escrito: procura sem filtro.
+      await this.filtrarJanela(janela, "");
+      paginas = await this.lerTodasAsPaginas(janela);
+      escolha = escolherEntidade(paginas.flatMap((p) => p.entidades), procurado);
+    }
+    if ("erro" in escolha) throw await this.erro("fundo", escolha.erro);
+
+    const todas = paginas.flatMap((p) => p.entidades);
+    const rotulo = rotuloEntidade(todas[escolha.indice]);
+    let numeroPagina = 0;
+    for (let i = escolha.indice; i >= paginas[numeroPagina].entidades.length; numeroPagina++) {
+      i -= paginas[numeroPagina].entidades.length;
+    }
+    // A leitura termina na última página; se o fundo estiver antes, volta até ela.
+    if (numeroPagina !== paginas.length - 1) {
+      const primeira = this.visiveis(janela.locator(S.PAGINA_PRIMEIRA));
+      if (await primeira.count()) await this.clicarEEsperar(primeira.first());
+      else await this.filtrarJanela(janela, filtrou ? nome : "");
+      for (let p = 0; p < numeroPagina; p++) {
+        await this.clicarEEsperar(this.visiveis(janela.locator(S.PAGINA_SEGUINTE)).first());
+      }
+    }
+    const pagina = await this.lerJanela(janela, 5_000);
+    const posicao = pagina ? pagina.entidades.findIndex((e) => rotuloEntidade(e) === rotulo) : -1;
+    if (!pagina || posicao < 0) {
+      throw await this.erro("fundo", `Achei "${rotulo}" na lista, mas não consegui voltar à linha dele para clicar em "Alterar".`);
+    }
+    const linha = pagina.linhas[posicao];
+    const botao = this.visiveis(
+      linha.local
+        .getByRole("button", { name: S.BOTAO_ALTERAR })
+        .or(linha.local.getByRole("link", { name: S.BOTAO_ALTERAR }))
+        .or(linha.local.getByTitle(S.BOTAO_ALTERAR)),
     );
+    if (!(await botao.count())) throw await this.erro("fundo", `A linha de "${rotulo}" não tem o botão "Alterar".`);
+    await this.clicarEEsperar(botao.first());
     await this.fecharInfo();
-    this.log(`Fundo escolhido: ${escolhido}`);
-    return escolhido;
+    this.log(`Fundo escolhido: ${rotulo}`);
+    return rotulo;
   }
 
-  private async indiceDaOpcao(textos: string[], desejado: string): Promise<number> {
-    const { indices, exato } = opcoesParecidas(textos, desejado);
-    if (!indices.length) return -1;
-    if (indices.length > 1 && !exato) {
-      const nomes = indices.slice(0, 8).map((i) => textos[i]).join("; ");
-      throw await this.erro("fundo", `Mais de um fundo contém "${desejado}": ${nomes}. Escreva o nome completo.`);
-    }
-    return indices[0];
-  }
-
-  private async escolherOpcao(escopo: Escopo, desejado: string): Promise<string> {
-    const e = escopo as Locator;
-    // 1) lista comum (<select>)
-    for (const lista of await this.visiveis(e.locator("select")).all()) {
-      const opcoes = await lista.evaluate((s) =>
-        Array.from((s as HTMLSelectElement).options).map((o) => ({ valor: o.value, texto: o.text.trim() })),
-      );
-      const i = await this.indiceDaOpcao(opcoes.map((o) => o.texto), desejado);
-      if (i >= 0) {
-        await lista.selectOption(opcoes[i].valor);
-        await this.esperar();
-        return opcoes[i].texto;
-      }
-    }
-    // 2) lista do PrimeFaces (abre ao clicar)
-    const menus = this.visiveis(e.locator(S.LISTAS_SUSPENSAS));
-    if (await menus.count()) {
-      await menus.first().click();
-      const itens = this.visiveis(this.page.locator(S.ITENS_LISTA_SUSPENSA));
-      if (await this.aparece(itens, 5_000)) {
-        const textos = (await itens.allInnerTexts()).map((t) => t.trim());
-        const i = await this.indiceDaOpcao(textos, desejado);
-        if (i >= 0) {
-          await itens.nth(i).click();
-          await this.esperar();
-          return textos[i];
-        }
-      }
-      await this.page.keyboard.press("Escape");
-    }
-    // 3) campo de digitar com sugestões
-    const campos = this.visiveis(e.locator('input[type="text"]:not([readonly]), input:not([type]):not([readonly]), input[type="search"]'));
-    if (await campos.count()) {
-      await campos.first().fill("");
-      await campos.first().pressSequentially(desejado.slice(0, 40), { delay: 40 });
-      await this.esperar();
-      const sugestoes = this.visiveis(this.page.locator(S.SUGESTOES_AUTOCOMPLETAR));
-      if (await this.aparece(sugestoes, 5_000)) {
-        const textos = (await sugestoes.allInnerTexts()).map((t) => t.trim());
-        const i = await this.indiceDaOpcao(textos, desejado);
-        if (i >= 0) {
-          await sugestoes.nth(i).click();
-          await this.esperar();
-          return textos[i];
-        }
-      }
-    }
-    // 4) nome clicável numa lista ou tabela
-    const texto = this.visiveis(e.getByText(desejado));
-    if (await texto.count()) {
-      await texto.first().click();
-      await this.esperar();
-      return desejado;
-    }
-    throw await this.erro("fundo", `Não encontrei o fundo "${desejado}" na lista da CRDC. Use "Carregar fundos" para ver os nomes.`);
+  private async lerTodasAsPaginas(janela: Locator): Promise<PaginaDeFundos[]> {
+    const paginas: PaginaDeFundos[] = [];
+    for await (const pagina of this.paginasDaJanela(janela)) paginas.push(pagina);
+    return paginas;
   }
 
   /** Fecha a mensagem "INFO" se ela aparecer (nem sempre aparece). */
@@ -388,41 +478,46 @@ export class PortalCRDC {
 
   // ------------------------------------------------------------------ menus
 
-  private itemDeMenu(nome: RegExp): Locator {
+  private itemDeMenu(nome: RegExp): { porPapel: Locator; qualquer: Locator } {
     const p = this.page;
-    return this.visiveis(
+    const porPapel = this.visiveis(
       p
         .getByRole("menuitem", { name: nome })
         .or(p.getByRole("link", { name: nome }))
         .or(p.getByRole("button", { name: nome }))
-        .or(p.getByRole("tab", { name: nome }))
-        .or(p.getByText(nome)),
+        .or(p.getByRole("tab", { name: nome })),
     );
+    return { porPapel, qualquer: this.visiveis(porPapel.or(p.getByText(nome))) };
+  }
+
+  /** O item do menu: de preferência um link/botão; se não houver, o texto. */
+  private async melhorItem(nome: RegExp): Promise<Locator> {
+    const { porPapel, qualquer } = this.itemDeMenu(nome);
+    return (await porPapel.count()) ? porPapel.first() : qualquer.first();
   }
 
   async abrirTela(tela: "duplicatas" | "termos"): Promise<void> {
-    const caminho = tela === "duplicatas" ? S.MENU_DUPLICATAS : S.MENU_TERMOS;
-    const nomeTela = tela === "duplicatas" ? "Gestão de Duplicatas" : "Termos > Formalização";
+    const caminhos = tela === "duplicatas" ? S.MENU_DUPLICATAS : S.MENU_TERMOS;
+    const nomeTela = tela === "duplicatas" ? "Gestão de Duplicatas" : "Formalização";
     this.log(`Abrindo ${nomeTela}`);
-    for (let i = 0; i < caminho.length; i++) {
-      const ultimo = i === caminho.length - 1;
-      const item = this.itemDeMenu(caminho[i]);
-      if (!(await this.aparece(item, ultimo ? S.TEMPO_PADRAO : 3_000))) {
-        if (ultimo) throw await this.erro("menu", `Não achei "${nomeTela}" no menu do portal.`);
-        continue; // o menu de cima pode não existir; tenta o próximo
-      }
-      if (!ultimo) {
-        // Submenus costumam abrir passando o mouse; se não abrir, clica.
-        await item.first().hover().catch(() => {});
-        if (!(await this.aparece(this.itemDeMenu(caminho[i + 1]), 1_000))) {
-          await item.first().click();
-          await this.esperar();
+    for (let c = 0; c < caminhos.length; c++) {
+      const caminho = caminhos[c];
+      const ultimoCaminho = c === caminhos.length - 1;
+      if (!(await this.aparece(this.itemDeMenu(caminho[0]).qualquer, ultimoCaminho ? S.TEMPO_PADRAO : 3_000))) continue;
+      for (let i = 0; i < caminho.length; i++) {
+        const item = await this.melhorItem(caminho[i]);
+        if (i === caminho.length - 1) {
+          await this.clicarEEsperar(item);
+          break;
         }
-        continue;
+        // Submenus costumam abrir passando o mouse; se não abrir, clica.
+        await item.hover().catch(() => {});
+        if (!(await this.aparece(this.itemDeMenu(caminho[i + 1]).qualquer, 1_000))) await this.clicarEEsperar(item);
       }
-      await this.clicarEEsperar(item.first());
+      await this.fecharInfo(1_500);
+      return;
     }
-    await this.fecharInfo(1_500);
+    throw await this.erro("menu", `Não achei "${nomeTela}" no menu do portal.`);
   }
 
   // ------------------------------------------------------------------ filtro
@@ -435,10 +530,17 @@ export class PortalCRDC {
         const ate = this.visiveis(this.page.locator(S.CAMPO_DATA_ATE)).first();
         if ((await de.count()) && (await ate.count())) return [de, ate];
       } else {
-        const escopo = ((await this.janelaAberta()) ?? this.page) as Locator;
-        for (const seletor of S.CAMPOS_DATA) {
-          const campos = this.visiveis(escopo.locator(seletor));
-          if ((await campos.count()) >= 2) return [campos.nth(0), campos.nth(1)];
+        const janela = await this.janelaAberta();
+        const escopos = janela ? [janela, this.page.locator("body")] : [this.page.locator("body")];
+        for (const escopo of escopos) {
+          const marcou = await escopo
+            .evaluate(MARCAR_DATAS, { de: S.ROTULOS_DATA_DE, ate: S.ROTULOS_DATA_ATE })
+            .catch(() => false);
+          if (marcou) return [this.page.locator('[data-crdc-data="de"]'), this.page.locator('[data-crdc-data="ate"]')];
+          for (const seletor of S.CAMPOS_DATA) {
+            const campos = this.visiveis(escopo.locator(seletor));
+            if ((await campos.count()) >= 2) return [campos.nth(0), campos.nth(1)];
+          }
         }
       }
       if (Date.now() >= limite) return null;
@@ -450,24 +552,41 @@ export class PortalCRDC {
   async filtrarPeriodo(de: string, ate: string): Promise<void> {
     let campos = await this.camposData();
     if (!campos) {
-      await this.clicarEEsperar(await this.acharClicavel(this.page, S.BOTAO_FILTROS, 'o botão "Filtros"', "filtro"));
+      // "FILTROS" costuma ser o título de um painel que abre e fecha, não um botão.
+      const abrir = this.visiveis(this.clicaveis(this.page, S.BOTAO_FILTROS).or(this.page.getByText(S.BOTAO_FILTROS)));
+      if (!(await this.aparece(abrir, S.TEMPO_PADRAO))) {
+        throw await this.erro("filtro", 'Não achei os campos de data (DE / ATÉ) nem o painel "Filtros".');
+      }
+      await this.clicarEEsperar(abrir.first());
       campos = await this.camposData(5_000);
-      if (!campos) throw await this.erro("filtro", 'Cliquei em "Filtros", mas não achei os campos de data (de / até).');
+      if (!campos) throw await this.erro("filtro", 'Abri "Filtros", mas não achei os campos de data (DE / ATÉ).');
     }
-    await this.preencherData(campos[0], de, "data inicial");
-    await this.preencherData(campos[1], ate, "data final");
+    await this.preencherData(campos[0], de, "de", "data inicial (DE)");
+    await this.preencherData(campos[1], ate, "ate", "data final (ATÉ)");
     const escopo = (await this.janelaAberta()) ?? this.page;
-    await this.clicarEEsperar(await this.acharClicavel(escopo, S.BOTAO_FILTRAR, 'o botão "Filtrar"', "filtro"));
+    let filtrar = this.clicaveis(escopo, S.BOTAO_FILTRAR);
+    if (!(await filtrar.count())) filtrar = this.clicaveis(this.page, S.BOTAO_FILTRAR);
+    if (!(await this.aparece(filtrar, S.TEMPO_PADRAO))) throw await this.erro("filtro", 'Não achei o botão "Filtrar".');
+    await this.clicarEEsperar(filtrar.first());
     await this.fecharInfo(800);
   }
 
-  private async preencherData(campo: Locator, iso: string, descricao: string): Promise<void> {
-    if ((await campo.getAttribute("type")) === "date") {
-      await campo.fill(iso);
-      return;
-    }
-    const texto = formatarData(iso, S.FORMATO_DATA);
-    const confere = async () => (await campo.inputValue()).trim().startsWith(texto);
+  private async escreverNoCampo(campo: Locator, texto: string): Promise<void> {
+    await campo.evaluate((el, valor) => {
+      const input = el as HTMLInputElement;
+      input.value = valor;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, texto);
+  }
+
+  private async preencherData(campo: Locator, iso: string, ponta: Ponta, descricao: string): Promise<void> {
+    const tipo = await campo.getAttribute("type");
+    if (tipo === "date") return void (await campo.fill(iso));
+    if (tipo === "datetime-local") return void (await campo.fill(`${iso}T${ponta === "de" ? "00:00" : "23:59"}`));
+
+    const texto = valorDaData(iso, ponta, await campo.inputValue(), S.FORMATO_DATA);
+    const confere = async () => dataConfere(await campo.inputValue(), iso, ponta, S.FORMATO_DATA);
     const somenteLeitura = await campo.evaluate((el) => (el as HTMLInputElement).readOnly || (el as HTMLInputElement).disabled);
 
     if (!somenteLeitura) {
@@ -477,16 +596,10 @@ export class PortalCRDC {
     }
     // Do jeito que é feito à mão: escolher o dia no calendário.
     if (!(await confere())) await this.escolherNoCalendario(campo, iso).catch(() => {});
-    // Último recurso: escrever direto no campo.
-    if (!(await confere())) {
-      await campo.evaluate((el, valor) => {
-        const input = el as HTMLInputElement;
-        input.value = valor;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      }, texto);
-    }
+    // O calendário pode trocar a hora (o "até" precisa terminar às 23:59:59): corrige no campo.
+    if (!(await confere())) await this.escreverNoCampo(campo, texto);
     await this.fecharCalendario(campo);
+    if (!(await confere())) await this.escreverNoCampo(campo, texto);
     if (!(await confere())) throw await this.erro("filtro", `Não consegui colocar ${texto} na ${descricao}.`);
   }
 
@@ -529,8 +642,8 @@ export class PortalCRDC {
 
   // ------------------------------------------------------------------ resultado
 
-  private async lerPagina(coluna: S.Coluna): Promise<{ cabecalho: string[]; linhas: LinhaPortal[] } | null> {
-    const dados = await this.page.evaluate(LER_TABELA, { exatos: coluna.exatos, contem: coluna.contem });
+  private async lerPagina(coluna: S.Coluna): Promise<Tabela | null> {
+    const dados = await this.page.locator("body").evaluate(LER_TABELA, { exatos: coluna.exatos, contem: coluna.contem });
     if (!dados) return null;
     return {
       cabecalho: dados.cabecalho,
@@ -568,7 +681,7 @@ export class PortalCRDC {
 
     const vistas = new Set<string>();
     for (let numero = 1; numero <= 500; numero++) {
-      const assinatura = pagina.linhas.map((l) => l.celulas.join("|")).join("\n");
+      const assinatura = assinaturaDaPagina(pagina.linhas);
       if (vistas.has(assinatura)) break; // o paginador não avançou
       vistas.add(assinatura);
       for (const linha of pagina.linhas) yield linha;
@@ -588,13 +701,24 @@ export class PortalCRDC {
   /**
    * Clica no botão da linha cujo texto/título bate com o padrão e devolve o arquivo baixado.
    * Devolve null se a linha não tem esse botão (ex.: nem toda duplicata tem XML).
+   * Nunca clica em botões de assinar, excluir etc. (S.NUNCA_CLICAR), mesmo que citem "PDF/A".
    */
   async baixar(linha: LinhaPortal, padrao: RegExp, nomeBase: string): Promise<Arquivo | null> {
     const l = linha.local;
-    const alvo = this.visiveis(
+    const candidatos = this.visiveis(
       l.getByRole("link", { name: padrao }).or(l.getByRole("button", { name: padrao })).or(l.getByTitle(padrao)),
     );
-    if (!(await alvo.count())) return null;
+    let alvo: Locator | null = null;
+    for (const candidato of await candidatos.all()) {
+      const descricao = await candidato.evaluate(DESCREVER_BOTAO).catch(() => "");
+      if (S.NUNCA_CLICAR.test(descricao)) {
+        this.log(`  não cliquei em "${descricao}" (botão que muda algo no portal)`);
+        continue;
+      }
+      alvo = candidato;
+      break;
+    }
+    if (!alvo) return null;
 
     const contexto = this.page.context();
     const baixados: Download[] = [];
@@ -607,7 +731,7 @@ export class PortalCRDC {
     this.page.on("download", aoBaixar);
     contexto.on("page", aoAbrirAba);
     try {
-      await alvo.first().click();
+      await alvo.click();
       const limite = Date.now() + S.TEMPO_DOWNLOAD;
       let abaAbertaDesde = 0;
       while (!baixados.length && Date.now() < limite) {

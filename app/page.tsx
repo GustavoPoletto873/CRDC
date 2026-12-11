@@ -56,6 +56,7 @@ export default function Inicio() {
   const [fundos, setFundos] = useState<string[]>([]);
   const [carregandoFundos, setCarregandoFundos] = useState(false);
   const [erroFundos, setErroFundos] = useState<Aviso | null>(null);
+  const [certificado, setCertificado] = useState("");
   const [amostra, setAmostra] = useState<Amostra | null>(null);
   const [erroAmostra, setErroAmostra] = useState("");
   const [de, setDe] = useState("");
@@ -100,8 +101,9 @@ export default function Inicio() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ administradora }),
       });
-      const dados = await lerJson<{ fundos: string[]; erro?: ErroLote }>(resposta);
+      const dados = await lerJson<{ fundos: string[]; certificado?: string; erro?: ErroLote }>(resposta);
       setFundos(dados.fundos);
+      setCertificado(dados.certificado ?? "");
       if (dados.erro) setErroFundos({ titulo: "Carregar fundos", mensagem: dados.erro.mensagem, print: dados.erro.print });
       else if (!dados.fundos.length) {
         setErroFundos({ titulo: "Carregar fundos", mensagem: "Entrei no portal, mas não consegui ler a lista. Digite o nome do fundo." });
@@ -276,6 +278,7 @@ export default function Inicio() {
                       setAdministradora(chave);
                       setFundos([]);
                       setErroFundos(null);
+                      setCertificado("");
                     }}
                     disabled={rodando}
                   />
@@ -292,7 +295,7 @@ export default function Inicio() {
                 list="lista-fundos"
                 value={fundo}
                 onChange={(e) => setFundo(e.target.value)}
-                placeholder="Nome do fundo como aparece na CRDC"
+                placeholder="Nome ou CNPJ do fundo, como aparece na CRDC"
                 disabled={rodando}
               />
               <button type="button" onClick={carregarFundos} disabled={carregandoFundos || rodando}>
@@ -304,7 +307,13 @@ export default function Inicio() {
                 <option key={f} value={f} />
               ))}
             </datalist>
-            {fundos.length > 0 && <span className="sutil">{fundos.length} fundo(s) na lista. Comece a digitar para escolher.</span>}
+            {certificado && <span className="sutil">Certificado: {certificado}</span>}
+            {fundos.length > 0 && (
+              <span className="sutil">
+                {fundos.length} opção(ões) na janela “Alterar” da CRDC. Comece a digitar para escolher; se o mesmo nome aparecer
+                mais de uma vez, escolha a linha com o CNPJ certo.
+              </span>
+            )}
             {erroFundos && (
               <span className="erro">
                 {erroFundos.mensagem}
