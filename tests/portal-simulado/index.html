@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Portal simulado (só para teste, dados fictícios)</title>
+<style>
+  body { font-family: sans-serif; margin: 20px; }
+  .oculto { display: none !important; }
+  .ui-dialog { position: fixed; top: 90px; left: 30%; background: #fff; border: 1px solid #888; padding: 14px; z-index: 10; min-width: 360px; }
+  .ui-datepicker { position: fixed; top: 200px; left: 40%; background: #fff; border: 1px solid #333; padding: 6px; z-index: 30; }
+  .ui-datepicker td a { display: inline-block; width: 22px; text-align: center; }
+  .ui-blockui { position: fixed; inset: 0; background: rgba(0,0,0,.2); z-index: 50; }
+  #menu li { display: inline-block; margin-right: 16px; position: relative; }
+  #submenuTermos { position: absolute; top: 18px; left: 0; background: #eee; padding: 6px; list-style: none; }
+  table { border-collapse: collapse; } td, th { border: 1px solid #ccc; padding: 4px 8px; }
+</style>
+</head>
+<body>
+<div id="login">
+  <form onsubmit="return false">
+    <label>Usuário <input type="text" id="usuario"></label>
+    <label>Senha <input type="password" id="senha"></label>
+    <button type="button" id="entrar">Entrar</button>
+    <div class="ui-messages-error oculto" id="erroLogin">Usuário ou senha inválidos.</div>
+  </form>
+</div>
+
+<div id="app" class="oculto">
+  <div>Fundo: <span id="fundoAtual">FIDC PADRAO</span>
+    <button type="button" id="abrirAlterar"><span class="ui-button-text">Alterar</span></button></div>
+  <ul role="menubar" id="menu">
+    <li role="none"><a role="menuitem" href="#" id="menuDup">Gestão de Duplicatas</a></li>
+    <li role="none" id="menuTermosLi"><a role="menuitem" href="#" id="menuTermos">Termos</a>
+      <ul class="oculto" id="submenuTermos" role="menu"><li role="none"><a role="menuitem" href="#" id="menuForm">Formalização</a></li></ul>
+    </li>
+  </ul>
+  <div id="tela"></div>
+</div>
+
+<div class="ui-dialog oculto" role="dialog" id="dlgFundo" aria-label="Alterar fundo">
+  <div>Selecionar fundo</div>
+  <select id="selFundo">
+    <option value="">Selecione...</option>
+    <option value="1">FIDC ALFA MULTISSETORIAL</option>
+    <option value="2">FIDC BETA RECEBIVEIS</option>
+    <option value="3">FIDC BETA RECEBIVEIS II</option>
+  </select>
+  <button type="button" id="confirmarFundo">Alterar</button>
+</div>
+
+<div class="ui-dialog oculto" role="dialog" id="dlgInfo" aria-label="Mensagem">
+  <span class="ui-dialog-title">INFO</span>
+  <a href="#" class="ui-dialog-titlebar-close" aria-label="Fechar" id="fecharInfo">x</a>
+  <p>Participante alterado com sucesso.</p>
+</div>
+
+<div class="ui-datepicker oculto" id="ui-datepicker-div">
+  <div class="ui-datepicker-header">
+    <a class="ui-datepicker-prev" href="#">Ant</a>
+    <div class="ui-datepicker-title"><span class="ui-datepicker-month"></span> <span class="ui-datepicker-year"></span></div>
+    <a class="ui-datepicker-next" href="#">Próx</a>
+  </div>
+  <table class="ui-datepicker-calendar"><tbody></tbody></table>
+  <div class="ui-datepicker-buttonpane"><button type="button" class="ui-datepicker-close">Done</button></div>
+</div>
+
+<div class="ui-blockui oculto" id="bloqueio"></div>
+
+<script>
+const PDF = "JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"; // %PDF-1.4 mínimo
+const XML = btoa('<?xml version="1.0"?><nfe>teste</nfe>');
+const DUPLICATAS = {
+  "2026-09-15": [{ nfe: "000123", sacado: "SACADO UM", xml: false }, { nfe: "555", sacado: "SACADO DOIS", xml: true }],
+  "2026-09-16": ["201", "202", "203", "204", "205"].map((n) => ({ nfe: n, sacado: "SACADO " + n, xml: false }))
+    .concat([{ nfe: "000456", sacado: "SACADO SEIS", xml: true }]),
+};
+const TERMOS = {
+  "2026-09-15": [
+    { emitente: "ALFA COMERCIO DE PECAS LTDA - 00.000.000/0001-91", termo: "T-1" },
+    { emitente: "OMEGA LTDA", termo: "T-2" },
+  ],
+  "2026-09-16": [{ emitente: "EPSILON DISTRIBUIDORA DE ALIM...", termo: "T-3" }],
+};
+const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const $ = (id) => document.getElementById(id);
+const mostrar = (el, sim) => el.classList.toggle("oculto", !sim);
+
+// "AJAX": a tela fica bloqueada por um tempo, como no PrimeFaces.
+function ajax(feito, ms = 350) {
+  mostrar($("bloqueio"), true);
+  setTimeout(() => { mostrar($("bloqueio"), false); feito(); }, ms);
+}
+
+$("entrar").onclick = () => ajax(() => {
+  if ($("usuario").value && $("senha").value === "senha-teste") { mostrar($("login"), false); mostrar($("app"), true); }
+  else mostrar($("erroLogin"), true);
+});
+$("abrirAlterar").onclick = () => ajax(() => mostrar($("dlgFundo"), true));
+$("confirmarFundo").onclick = () => ajax(() => {
+  const sel = $("selFundo");
+  $("fundoAtual").textContent = sel.options[sel.selectedIndex].text;
+  mostrar($("dlgFundo"), false);
+  if (sel.value === "2") mostrar($("dlgInfo"), true); // a mensagem INFO nem sempre aparece
+});
+$("fecharInfo").onclick = (e) => { e.preventDefault(); mostrar($("dlgInfo"), false); };
+$("menuDup").onclick = (e) => { e.preventDefault(); ajax(() => telaDuplicatas()); };
+$("menuTermosLi").onmouseenter = () => mostrar($("submenuTermos"), true);
+$("menuForm").onclick = (e) => { e.preventDefault(); mostrar($("submenuTermos"), false); ajax(() => telaTermos()); };
+
+// ---------- Calendário (parecido com o jQuery UI, com o botão Done) ----------
+let campoAtivo = null, mesCal = 9, anoCal = 2026; // começa em outubro/2026 para obrigar a voltar o mês
+function abrirCalendario(campo) {
+  campoAtivo = campo; mesCal = 9; anoCal = 2026; desenharCalendario(); mostrar($("ui-datepicker-div"), true);
+}
+function desenharCalendario() {
+  document.querySelector(".ui-datepicker-month").textContent = MESES[mesCal];
+  document.querySelector(".ui-datepicker-year").textContent = anoCal;
+  const primeiro = new Date(anoCal, mesCal, 1).getDay();
+  const total = new Date(anoCal, mesCal + 1, 0).getDate();
+  let html = "<tr>";
+  for (let i = 0; i < primeiro; i++) html += '<td class="ui-datepicker-other-month">&nbsp;</td>';
+  for (let d = 1; d <= total; d++) {
+    html += `<td><a href="#" data-dia="${d}">${d}</a></td>`;
+    if ((primeiro + d) % 7 === 0) html += "</tr><tr>";
+  }
+  document.querySelector(".ui-datepicker-calendar tbody").innerHTML = html + "</tr>";
+  document.querySelectorAll(".ui-datepicker-calendar a").forEach((a) => a.onclick = (e) => {
+    e.preventDefault();
+    const dd = String(a.dataset.dia).padStart(2, "0"), mm = String(mesCal + 1).padStart(2, "0");
+    campoAtivo.value = `${dd}/${mm}/${anoCal}`; // só fecha no Done
+  });
+}
+document.querySelector(".ui-datepicker-prev").onclick = (e) => { e.preventDefault(); if (--mesCal < 0) { mesCal = 11; anoCal--; } desenharCalendario(); };
+document.querySelector(".ui-datepicker-next").onclick = (e) => { e.preventDefault(); if (++mesCal > 11) { mesCal = 0; anoCal++; } desenharCalendario(); };
+document.querySelector(".ui-datepicker-close").onclick = () => mostrar($("ui-datepicker-div"), false);
+
+function paraIso(br) { const [d, m, a] = br.split(" ")[0].split("/"); return `${a}-${m}-${d}`; }
+function diasEntre(de, ate) {
+  const dias = []; for (let t = Date.parse(de + "T00:00:00Z"); t <= Date.parse(ate + "T00:00:00Z"); t += 86400000) dias.push(new Date(t).toISOString().slice(0, 10));
+  return dias;
+}
+
+// ---------- Duplicatas: filtro numa janela, campos só pelo calendário ----------
+let dupFiltradas = [], dupPorPagina = 2, dupPagina = 0;
+function telaDuplicatas() {
+  $("tela").innerHTML = `
+    <h3>Gestão de Duplicatas</h3>
+    <button type="button" id="btnFiltros">Filtros</button>
+    <div class="ui-dialog oculto" role="dialog" id="dlgFiltro" aria-label="Filtros">
+      <label>Data de <span class="ui-calendar"><input type="text" class="hasDatepicker" id="dupDe" readonly></span></label>
+      <label>até <span class="ui-calendar"><input type="text" class="hasDatepicker" id="dupAte" readonly></span></label>
+      <button type="button" id="btnFiltrar">Filtrar</button>
+    </div>
+    <div id="resultado"></div>`;
+  $("btnFiltros").onclick = () => ajax(() => mostrar($("dlgFiltro"), true), 150);
+  $("dupDe").onclick = () => abrirCalendario($("dupDe"));
+  $("dupAte").onclick = () => abrirCalendario($("dupAte"));
+  $("btnFiltrar").onclick = () => ajax(() => {
+    mostrar($("dlgFiltro"), false);
+    dupFiltradas = diasEntre(paraIso($("dupDe").value), paraIso($("dupAte").value)).flatMap((d) => (DUPLICATAS[d] || []).map((r) => ({ ...r, data: d })));
+    dupPagina = 0; desenharDuplicatas();
+  });
+}
+function desenharDuplicatas() {
+  const inicio = dupPagina * dupPorPagina, pagina = dupFiltradas.slice(inicio, inicio + dupPorPagina);
+  const ultima = inicio + dupPorPagina >= dupFiltradas.length;
+  const linhas = pagina.length ? pagina.map((r) => `
+    <tr><td>${r.data}</td><td>${r.nfe}</td><td>${r.sacado}</td><td>R$ 100,00</td>
+      <td><a href="data:application/pdf;base64,${PDF}" download="simples_${r.nfe}.pdf">PDF</a>
+          <a href="data:application/pdf;base64,${PDF}" download="assinado_${r.nfe}.pdf" title="Baixar PDF/A"><img alt="" width="12" height="12"></a>
+          ${r.xml ? `<a href="data:text/xml;base64,${XML}" download="nfe_${r.nfe}.xml">XML</a>` : ""}</td></tr>`).join("")
+    : '<tr class="ui-datatable-empty-message"><td colspan="5">Nenhum registro encontrado.</td></tr>';
+  $("resultado").innerHTML = `
+    <div class="ui-datatable">
+      <div class="ui-datatable-header">Valor total dos títulos selecionados: R$ 0,00</div>
+      <table><thead><tr><th><span class="ui-column-title">Data</span></th><th><span class="ui-column-title">Nº NFE</span></th>
+        <th><span class="ui-column-title">Sacado</span></th><th><span class="ui-column-title">Valor</span></th><th>Ações</th></tr></thead>
+        <tbody class="ui-datatable-data">${linhas}</tbody></table>
+      <div class="ui-paginator">
+        <select class="ui-paginator-rpp-options"><option ${dupPorPagina === 2 ? "selected" : ""}>2</option><option ${dupPorPagina === 5 ? "selected" : ""}>5</option></select>
+        <a href="#" class="ui-paginator-next ${ultima ? "ui-state-disabled" : ""}">Próxima</a>
+      </div>
+    </div>`;
+  document.querySelector(".ui-paginator-rpp-options").onchange = (e) => ajax(() => { dupPorPagina = Number(e.target.value); dupPagina = 0; desenharDuplicatas(); });
+  document.querySelector(".ui-paginator-next").onclick = (e) => { e.preventDefault(); if (!ultima) ajax(() => { dupPagina++; desenharDuplicatas(); }); };
+}
+
+// ---------- Termos: filtro na própria tela, campos de digitar ----------
+function telaTermos() {
+  $("tela").innerHTML = `
+    <h3>Formalização</h3>
+    <button type="button" id="btnFiltros">Filtros</button>
+    <div id="painelFiltro" class="oculto">
+      <label>Data de <span class="ui-calendar"><input type="text" class="hasDatepicker" id="terDe"></span></label>
+      <label>até <span class="ui-calendar"><input type="text" class="hasDatepicker" id="terAte"></span></label>
+      <button type="button" id="btnFiltrar">Filtrar</button>
+    </div>
+    <div id="resultado"></div>`;
+  $("btnFiltros").onclick = () => mostrar($("painelFiltro"), true);
+  $("terDe").onclick = () => abrirCalendario($("terDe"));
+  $("terAte").onclick = () => abrirCalendario($("terAte"));
+  $("btnFiltrar").onclick = () => ajax(() => {
+    const linhas = diasEntre(paraIso($("terDe").value), paraIso($("terAte").value)).flatMap((d) => (TERMOS[d] || []).map((r) => ({ ...r, data: d })));
+    $("resultado").innerHTML = linhas.length ? `
+      <table><thead><tr><th>Data</th><th>Emitente</th><th>Nº Termo</th><th>Ações</th></tr></thead><tbody>
+      ${linhas.map((r) => `<tr><td>${r.data}</td><td>${r.emitente}</td><td>${r.termo}</td>
+        <td><button type="button" class="baixar" data-termo="${r.termo}">PDF/A</button></td></tr>`).join("")}
+      </tbody></table>` : "<p>Nenhum registro encontrado.</p>";
+    document.querySelectorAll("button.baixar").forEach((b) => b.onclick = () => {
+      const a = document.createElement("a");
+      a.href = "data:application/pdf;base64," + PDF; a.download = "termo_" + b.dataset.termo + ".pdf";
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+  });
+}
+</script>
+</body>
+</html>

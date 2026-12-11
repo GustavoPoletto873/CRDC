@@ -1,0 +1,288 @@
+:root {
+  --fundo: #f4f5f7;
+  --cartao: #ffffff;
+  --texto: #1d2330;
+  --sutil: #5f6b7a;
+  --borda: #d9dde3;
+  --primaria: #0b5cad;
+  --primaria-escura: #084a8c;
+  --erro: #b42318;
+  --alerta: #9a6700;
+  --raio: 10px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--texto);
+  background: var(--fundo);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 0 0 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pagina {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 4rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sutil {
+  color: var(--sutil);
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0;
+}
+
+.cartao {
+  background: var(--cartao);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio);
+  padding: 1.25rem;
+}
+
+.grade {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.largo {
+  grid-column: 1 / -1;
+}
+
+label,
+fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+legend {
+  margin-bottom: 0.35rem;
+}
+
+.opcoes {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.opcao {
+  flex-direction: row;
+  align-items: center;
+  font-weight: 400;
+}
+
+.linha {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.linha input {
+  flex: 1;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  font-weight: 400;
+}
+
+input:not([type="radio"]):not([type="checkbox"]),
+select {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  background: #fff;
+}
+
+button {
+  padding: 0.5rem 0.9rem;
+  border-radius: 6px;
+  border: 1px solid var(--borda);
+  background: #fff;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+button.primario {
+  background: var(--primaria);
+  border-color: var(--primaria);
+  color: #fff;
+}
+
+button.primario:hover:not(:disabled) {
+  background: var(--primaria-escura);
+}
+
+button.discreto {
+  border: 0;
+  background: none;
+  color: var(--primaria);
+  padding: 0 0.25rem;
+  text-decoration: underline;
+}
+
+.acoes {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+}
+
+.erro {
+  color: var(--erro);
+  font-weight: 400;
+}
+
+.alerta {
+  color: var(--alerta);
+}
+
+.progresso {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+progress {
+  width: 100%;
+  height: 0.75rem;
+}
+
+.avisos {
+  padding-left: 1.2rem;
+  color: var(--erro);
+}
+
+.avisos li {
+  margin-bottom: 0.35rem;
+}
+
+.registro {
+  max-height: 320px;
+  overflow: auto;
+  background: #0f1720;
+  color: #d6dde6;
+  padding: 0.75rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}
+
+.tabela {
+  overflow: auto;
+  margin-top: 1rem;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.875rem;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid var(--borda);
+  vertical-align: top;
+}
+
+th {
+  background: #f8f9fb;
+}
+
+.girando {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--borda);
+  border-top-color: var(--primaria);
+  border-radius: 50%;
+  animation: girar 0.8s linear infinite;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sobreposicao {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: #fff;
+  cursor: zoom-out;
+  padding: 1rem;
+}
+
+.sobreposicao img {
+  max-width: 100%;
+  max-height: 90vh;
+  border-radius: 6px;
+}
+
+.login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.login form {
+  width: min(380px, 100%);
+  display: grid;
+  gap: 1rem;
+}
+
+@media (max-width: 720px) {
+  .grade {
+    grid-template-columns: 1fr;
+  }
+  .progresso {
+    grid-template-columns: 1fr;
+  }
+}

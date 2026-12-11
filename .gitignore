@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+.vercel/
+next-env.d.ts
+*.tsbuildinfo
+
+# Segredos: nunca vão para o GitHub
+.env
+.env.*
+!.env.example
+
+# Amostras e resultados têm dados de clientes
+*.xlsx
+*.xls
+*.csv
+*.zip
+saida/
+tests/.saida/
