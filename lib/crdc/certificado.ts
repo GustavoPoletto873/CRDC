@@ -148,7 +148,15 @@ export function acessoDa(administradora: Administradora): Acesso {
           throw new ErroCertificado(`Não consegui ler o arquivo do certificado (CRDC_CERTIFICADO_ARQUIVO).`);
         }
       }
-      certificado = lerCertificado(pfx, senha);
+      try {
+        certificado = lerCertificado(pfx, senha);
+      } catch (e) {
+        // Tamanhos ajudam a ver se a variável chegou cortada (não revelam nada do certificado).
+        if (e instanceof ErroCertificado && base64) {
+          throw new ErroCertificado(`${e.message} (CRDC_CERTIFICADO_PFX: ${base64.length} caracteres, ${pfx.length} bytes)`);
+        }
+        throw e;
+      }
       guardados.set(chave, certificado);
     } catch (e) {
       return { nome, problema: e instanceof ErroCertificado ? e.message : "Não consegui abrir o certificado da CRDC." };
