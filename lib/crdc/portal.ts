@@ -528,10 +528,12 @@ export class PortalCRDC {
     const caminhos = tela === "duplicatas" ? S.MENU_DUPLICATAS : S.MENU_TERMOS;
     const nomeTela = tela === "duplicatas" ? "Gestão de Duplicatas" : "Formalização";
     this.log(`Abrindo ${nomeTela}`);
+    // Espera o primeiro item de qualquer caminho aparecer (com uma tabela grande na tela, a busca demora).
+    const primeiros = caminhos.map((caminho) => this.itemDeMenu(caminho[0]).qualquer);
+    await this.aparece(primeiros.reduce((a, b) => a.or(b)), S.TEMPO_PADRAO);
     for (let c = 0; c < caminhos.length; c++) {
       const caminho = caminhos[c];
-      const ultimoCaminho = c === caminhos.length - 1;
-      if (!(await this.aparece(this.itemDeMenu(caminho[0]).qualquer, ultimoCaminho ? S.TEMPO_PADRAO : 3_000))) continue;
+      if (!(await primeiros[c].count())) continue;
       for (let i = 0; i < caminho.length; i++) {
         const item = await this.melhorItem(caminho[i]);
         if (i === caminho.length - 1) {

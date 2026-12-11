@@ -139,6 +139,13 @@ try {
     mostrar("rodada 2", segunda);
     assert.deepEqual(segunda.achados.map((a) => a.chavePortal), ["555"]);
     assert.equal(segunda.janelasConcluidas[0].janela.de, "2026-09-15");
+
+    // O 2º arquivo só descobre que não cabe depois de baixado (um termo real tem uns 2 MB): fica para a próxima rodada.
+    const umSo = primeira.achados[0].arquivos.reduce((soma, a) => soma + a.base64.length, 0);
+    const apertada = await executarLote(pedido, acesso, { ...opcoes, limites: { bytesResposta: umSo + 1 } });
+    mostrar("resposta apertada", apertada);
+    assert.equal(apertada.achados.length, 1, "o segundo arquivo não cabia e devia ficar para a próxima rodada");
+    assert.equal(apertada.janelasConcluidas.length, 0);
   });
 
   await etapa("só o CNPJ: lê as duas páginas e volta à primeira para clicar", async () => {

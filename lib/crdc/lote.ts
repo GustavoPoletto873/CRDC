@@ -19,14 +19,17 @@ export interface Limites {
   novoDiaAteMs: number;
   /** Depois disso não baixa mais nada (o dia volta na próxima rodada). */
   downloadsAteMs: number;
-  /** Tamanho máximo dos arquivos numa resposta (base64). A Vercel corta em 4,5 MB. */
+  /**
+   * Tamanho máximo dos arquivos numa resposta (base64). A Vercel corta em 4,5 MB.
+   * Um arquivo sozinho sempre vai, mesmo maior que isso; dois só vão juntos se couberem.
+   */
   bytesResposta: number;
 }
 
 export const LIMITES_VERCEL: Limites = {
   novoDiaAteMs: 200_000,
   downloadsAteMs: 260_000,
-  bytesResposta: 2_800_000,
+  bytesResposta: 3_300_000,
 };
 
 export interface OpcoesLote {
@@ -160,7 +163,7 @@ export async function executarLote(pedido: PedidoLote, acesso: Acesso, opcoes: O
           }
           if (!achado) continue;
 
-          if (Date.now() - inicio > limites.downloadsAteMs || bytes > limites.bytesResposta) {
+          if (Date.now() - inicio > limites.downloadsAteMs || bytes >= limites.bytesResposta) {
             completo = false; // este dia volta na próxima rodada, sem repetir o que já veio
             break;
           }
@@ -176,7 +179,6 @@ export async function executarLote(pedido: PedidoLote, acesso: Acesso, opcoes: O
               const arquivo = await portal.baixar(linha, padrao, base);
               if (arquivo) {
                 achado.arquivos.push(arquivo);
-                bytes += arquivo.base64.length;
                 if (nome === "PDF/A" && !ehPdf(arquivo)) avisos.push("o arquivo PDF/A não parece um PDF");
               } else if (nome === "PDF/A") {
                 avisos.push("sem botão de PDF/A nesta linha");
@@ -185,6 +187,13 @@ export async function executarLote(pedido: PedidoLote, acesso: Acesso, opcoes: O
               avisos.push(`${nome}: ${paraErroLote(e, "download").mensagem}`);
             }
           }
+          // Um termo de formalização tem uns 2 MB: o que não couber nesta resposta vai na próxima rodada.
+          const tamanho = achado.arquivos.reduce((soma, a) => soma + a.base64.length, 0);
+          if (bytes > 0 && bytes + tamanho > limites.bytesResposta) {
+            completo = false;
+            break;
+          }
+          bytes += tamanho;
           achado.observacao = avisos.join("; ");
           resposta.achados.push(achado);
           ignorar.add(id);
