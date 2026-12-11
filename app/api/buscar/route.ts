@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { ehAdministradora } from "@/lib/crdc/acesso.ts";
 import { acessoDa } from "@/lib/crdc/certificado.ts";
+import { erroDoServidor } from "@/lib/crdc/erro-servidor.ts";
 import type { Cedente } from "@/lib/crdc/cruzamento.ts";
-import { executarLote } from "@/lib/crdc/lote.ts";
 import { MAXIMO_DIAS_NO_PERIODO, type Janela } from "@/lib/crdc/periodos.ts";
 import type { PedidoLote } from "@/lib/crdc/tipos.ts";
 import { COOKIE_SESSAO, sessaoValida } from "@/lib/sessao.ts";
@@ -67,5 +67,10 @@ export async function POST(request: NextRequest) {
   const pedido = validar(await request.json().catch(() => null));
   if (typeof pedido === "string") return NextResponse.json({ erro: pedido }, { status: 400 });
   const acesso = acessoDa(pedido.administradora as Parameters<typeof acessoDa>[0]);
-  return NextResponse.json(await executarLote(pedido, acesso));
+  try {
+    const { executarLote } = await import("@/lib/crdc/lote.ts");
+    return NextResponse.json(await executarLote(pedido, acesso));
+  } catch (e) {
+    return NextResponse.json({ erro: erroDoServidor(e) }, { status: 500 });
+  }
 }

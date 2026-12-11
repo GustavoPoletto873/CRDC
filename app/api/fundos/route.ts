@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { ehAdministradora } from "@/lib/crdc/acesso.ts";
 import { acessoDa } from "@/lib/crdc/certificado.ts";
-import { listarFundos } from "@/lib/crdc/lote.ts";
+import { erroDoServidor } from "@/lib/crdc/erro-servidor.ts";
 import { COOKIE_SESSAO, sessaoValida } from "@/lib/sessao.ts";
 
 export const runtime = "nodejs";
@@ -17,5 +17,11 @@ export async function POST(request: NextRequest) {
   if (!ehAdministradora(corpo?.administradora)) {
     return NextResponse.json({ erro: "Escolha Azumi ou Planner." }, { status: 400 });
   }
-  return NextResponse.json(await listarFundos(acessoDa(corpo.administradora)));
+  try {
+    // Importado aqui para que um erro ao carregar o navegador volte como mensagem, e não como "500" vazio.
+    const { listarFundos } = await import("@/lib/crdc/lote.ts");
+    return NextResponse.json(await listarFundos(acessoDa(corpo.administradora)));
+  } catch (e) {
+    return NextResponse.json({ erro: erroDoServidor(e) }, { status: 500 });
+  }
 }
